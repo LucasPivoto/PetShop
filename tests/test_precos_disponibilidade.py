@@ -5,7 +5,7 @@ import pytest
 from conftest import AGORA, DIA
 from models import (
     CANCELADO, PENDENTE, TIPO_LOJA, TIPO_MOVEL, Agendamento, PostoFixo,
-    Servico, UnidadeMovel, db,
+    Servico, UnidadeMovel,
 )
 from services import (
     RegraNegocioError, bairro_coberto, calcular_preco, calcular_total,
@@ -19,8 +19,7 @@ def _ag(dados, tipo, hora, status=PENDENTE):
         data_hora=datetime.combine(DIA, time(hora, 0)),
         tipo_atendimento=tipo, status=status, forma_pagamento="PIX", valor_total=75.0,
     )
-    db.session.add(ag)
-    db.session.commit()
+    ag.salvar()
     return ag
 
 
@@ -74,7 +73,7 @@ def test_porte_invalido_levanta():
 
 
 def test_calcular_total(app, dados):
-    servicos = [db.session.get(Servico, dados.banho), db.session.get(Servico, dados.unhas)]
+    servicos = [Servico.buscar(dados.banho), Servico.buscar(dados.unhas)]
     assert calcular_total(servicos, "Grande") == 105.0
 
 
@@ -89,8 +88,9 @@ def test_bairro_coberto(app, dados, nome, ok):
 def test_capacidade(app, dados):
     assert capacidade(TIPO_LOJA) == 2
     assert capacidade(TIPO_MOVEL) == 1
-    db.session.get(PostoFixo, dados.baia1).ativo = False
-    db.session.commit()
+    _r = PostoFixo.buscar(dados.baia1)
+    _r.ativo = False
+    _r.salvar()
     assert capacidade(TIPO_LOJA) == 1
 
 
@@ -132,6 +132,7 @@ def test_slots_passados_indisponiveis(app, dados):
 
 
 def test_sem_recurso_ativo_nada_livre(app, dados):
-    db.session.get(UnidadeMovel, dados.van).ativo = False
-    db.session.commit()
+    _r = UnidadeMovel.buscar(dados.van)
+    _r.ativo = False
+    _r.salvar()
     assert not any(_livres(TIPO_MOVEL).values())

@@ -7,7 +7,7 @@ import pytest
 from conftest import login
 from models import (
     CANCELADO, CONCLUIDO, CONFIRMADO, PENDENTE, TIPO_LOJA, TIPO_MOVEL,
-    Agendamento, AgendamentoServico, Notificacao, db,
+    Agendamento, ItemAgendamento, Notificacao,
 )
 
 AMANHA = date.today() + timedelta(days=1)
@@ -40,9 +40,8 @@ def _direto(dados, status=PENDENTE, cliente=None, pet=None, hora=9, tipo=TIPO_LO
         status=status, forma_pagamento="PIX", valor_total=75.0)
     if status in (CONFIRMADO, CONCLUIDO):
         ag.posto_fixo_id = dados.baia1
-    ag.itens.append(AgendamentoServico(servico_id=dados.banho, preco_aplicado=75.0))
-    db.session.add(ag)
-    db.session.commit()
+    ag.itens.append(ItemAgendamento(servico_id=dados.banho, preco_aplicado=75.0))
+    ag.salvar()
     return ag
 
 
@@ -59,7 +58,7 @@ def test_prestador_nao_agenda(client, dados):
     login(client, "admin@petmovel.com")
     assert client.get("/agendar").status_code == 302
     client.post("/agendar", data=_form(dados))
-    assert Agendamento.query.count() == 0
+    assert Agendamento.contar() == 0
 
 
 def test_agendar_sem_pets_redireciona(client, app):
@@ -86,7 +85,7 @@ def test_agendar_sucesso(client, dados):
     resposta = client.post("/agendar", data=_form(dados))
     assert resposta.status_code == 302
     assert resposta.headers["Location"].endswith("/meus-agendamentos")
-    ag = Agendamento.query.one()
+    ag = Agendamento.unico()
     assert ag.status == PENDENTE
     assert ag.valor_total == 105.0
     assert ag.cliente_id == dados.cliente
@@ -97,7 +96,7 @@ def test_agendar_sucesso(client, dados):
 def test_agendar_loja(client, dados):
     login(client, "cliente@teste.com")
     client.post("/agendar", data=_form(dados, tipo=TIPO_LOJA, bairro="", endereco=""))
-    ag = Agendamento.query.one()
+    ag = Agendamento.unico()
     assert ag.tipo_atendimento == TIPO_LOJA
     assert ag.endereco_atendimento is None
 
@@ -106,7 +105,7 @@ def test_valor_enviado_e_ignorado(client, dados):
     login(client, "cliente@teste.com")
     client.post("/agendar", data=_form(dados, valor_total="1", status="Confirmado",
                                        cliente_id=dados.maria))
-    ag = Agendamento.query.one()
+    ag = Agendamento.unico()
     assert ag.valor_total == 105.0
     assert ag.status == PENDENTE
     assert ag.cliente_id == dados.cliente
@@ -137,7 +136,7 @@ def test_agendar_invalido(client, dados, kw, trecho):
     resposta = client.post("/agendar", data=_form(dados, **kw))
     assert resposta.status_code == 400
     assert trecho.lower() in _avisos(resposta)
-    assert Agendamento.query.count() == 0
+    assert Agendamento.contar() == 0
 
 
 def test_erro_preserva_o_que_foi_preenchido(client, dados):
@@ -153,7 +152,7 @@ def test_slot_cheio(client, dados):
     resposta = client.post("/agendar", data=_form(dados))
     assert resposta.status_code == 400
     assert "disponível nesse horário" in _avisos(resposta)
-    assert Agendamento.query.count() == 1
+    assert Agendamento.contar() == 1
 
 
 # --- API de horários -------------------------------------------------------
@@ -213,7 +212,7 @@ def test_cliente_cancela(client, dados, status):
     resposta = client.post(f"/agendamentos/{ag.id}/acao", data={"acao": "cancelar"})
     assert resposta.status_code == 302
     assert resposta.headers["Location"].endswith("/meus-agendamentos")
-    db.session.refresh(ag)
+    ag.recarregar()
     assert ag.status == CANCELADO
 
 
@@ -222,7 +221,7 @@ def test_cliente_nao_cancela_alheio(client, dados):
     login(client, "cliente@teste.com")
     resposta = client.post(f"/agendamentos/{ag.id}/acao", data={"acao": "cancelar"})
     assert resposta.status_code == 404
-    db.session.refresh(ag)
+    ag.recarregar()
     assert ag.status == PENDENTE
 
 
@@ -234,7 +233,7 @@ def test_acao_em_agendamento_inexistente(client, dados):
 def test_acao_exige_login(client, dados):
     ag = _direto(dados)
     assert client.post(f"/agendamentos/{ag.id}/acao", data={"acao": "cancelar"}).status_code == 302
-    db.session.refresh(ag)
+    ag.recarregar()
     assert ag.status == PENDENTE
 
 
@@ -245,7 +244,7 @@ def test_cliente_nao_forja_transicao(client, dados, acao):
     resposta = client.post(f"/agendamentos/{ag.id}/acao", data={"acao": acao},
                            follow_redirects=True)
     assert "não permitida" in _avisos(resposta)
-    db.session.refresh(ag)
+    ag.recarregar()
     assert ag.status == PENDENTE
 
 
@@ -268,14 +267,13 @@ def test_sino_e_notificacoes(client, dados):
 
     resposta = client.post("/notificacoes/ler")
     assert resposta.status_code == 302
-    assert Notificacao.query.filter_by(usuario_id=dados.cliente, lida=False).count() == 0
+    assert Notificacao.contar(dict(usuario_id=dados.cliente, lida=False)) == 0
     assert "data-nao-lidas" not in _html(client.get("/"))
 
 
 def test_notificacoes_sao_do_usuario(client, dados):
-    db.session.add(Notificacao(usuario_id=dados.maria, mensagem="Recado só da Maria"))
-    db.session.commit()
+    Notificacao(usuario_id=dados.maria, mensagem="Recado só da Maria").salvar()
     login(client, "cliente@teste.com")
     assert "Recado só da Maria" not in _html(client.get("/notificacoes"))
     client.post("/notificacoes/ler")
-    assert Notificacao.query.filter_by(usuario_id=dados.maria, lida=False).count() == 1
+    assert Notificacao.contar(dict(usuario_id=dados.maria, lida=False)) == 1

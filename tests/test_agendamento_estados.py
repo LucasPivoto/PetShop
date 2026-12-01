@@ -5,8 +5,8 @@ import pytest
 from conftest import AGORA, DIA
 from models import (
     CANCELADO, CONCLUIDO, CONFIRMADO, EM_ATENDIMENTO, EM_DESLOCAMENTO, PENDENTE,
-    TIPO_LOJA, TIPO_MOVEL, Agendamento, AgendamentoServico, BairroCobertura,
-    Notificacao, UnidadeMovel, Usuario, db,
+    TIPO_LOJA, TIPO_MOVEL, Agendamento, ItemAgendamento, BairroCobertura,
+    Notificacao, UnidadeMovel, Usuario,
 )
 from services import (
     RegraNegocioError, acoes_disponiveis, agenda_do_dia, criar_agendamento,
@@ -27,7 +27,7 @@ PERMITIDAS_PRESTADOR_DOMICILIO = {
 
 
 def _u(uid):
-    return db.session.get(Usuario, uid)
+    return Usuario.buscar(uid)
 
 
 def _novo(dados, tipo=TIPO_MOVEL, hora=10, **kw):
@@ -56,15 +56,13 @@ def _direto(dados, tipo=TIPO_MOVEL, hora=10, status=PENDENTE, dia=DIA, cliente=N
             ag.unidade_movel_id = dados.van
         else:
             ag.posto_fixo_id = dados.baia1
-    ag.itens.append(AgendamentoServico(servico_id=dados.banho, preco_aplicado=75.0))
-    db.session.add(ag)
-    db.session.commit()
+    ag.itens.append(ItemAgendamento(servico_id=dados.banho, preco_aplicado=75.0))
+    ag.salvar()
     return ag
 
 
 def _ultima_notificacao(usuario_id):
-    return (Notificacao.query.filter_by(usuario_id=usuario_id)
-            .order_by(Notificacao.id.desc()).first())
+    return Notificacao.primeiro({"usuario_id": usuario_id}, [("_id", -1)])
 
 
 # --- Criação ---------------------------------------------------------------
@@ -77,7 +75,7 @@ def test_cria_pendente_com_total_e_itens(app, dados):
     assert ag.unidade_movel_id is None and ag.posto_fixo_id is None
     assert ag.bairro_atendimento == "BPS"
     assert ag.endereco_atendimento == "Rua A, 10"
-    assert Notificacao.query.filter_by(usuario_id=dados.cliente).count() == 1
+    assert Notificacao.contar(dict(usuario_id=dados.cliente)) == 1
 
 
 def test_bairro_gravado_com_nome_canonico(app, dados):
@@ -113,8 +111,8 @@ def test_criacao_invalida_nao_grava(app, dados, kw):
         kw = {"pet_id": dados.luna}
     with pytest.raises(RegraNegocioError):
         _novo(dados, **kw)
-    assert Agendamento.query.count() == 0
-    assert Notificacao.query.count() == 0
+    assert Agendamento.contar() == 0
+    assert Notificacao.contar() == 0
 
 
 def test_servico_repetido_conta_uma_vez(app, dados):
@@ -127,7 +125,7 @@ def test_van_cheia_recusa_segundo(app, dados):
     _novo(dados)
     with pytest.raises(RegraNegocioError):
         _novo(dados)
-    assert Agendamento.query.count() == 1
+    assert Agendamento.contar() == 1
 
 
 def test_loja_recusa_terceiro(app, dados):
@@ -135,7 +133,7 @@ def test_loja_recusa_terceiro(app, dados):
     _novo(dados, tipo=TIPO_LOJA)
     with pytest.raises(RegraNegocioError):
         _novo(dados, tipo=TIPO_LOJA)
-    assert Agendamento.query.count() == 2
+    assert Agendamento.contar() == 2
 
 
 def test_cancelado_libera_slot(app, dados):
@@ -193,18 +191,18 @@ def test_domicilio_nao_pula_deslocamento(app, dados):
 @pytest.mark.parametrize("acao", TODAS_ACOES)
 def test_matriz_de_transicoes_prestador_domicilio(app, dados, status, acao):
     ag = _direto(dados, status=status)
-    antes = Notificacao.query.count()
+    antes = Notificacao.contar()
     esperado = PERMITIDAS_PRESTADOR_DOMICILIO.get((status, acao))
     if esperado:
         executar_acao(ag, acao, _u(dados.prestador))
         assert ag.status == esperado
-        assert Notificacao.query.count() == antes + 1
+        assert Notificacao.contar() == antes + 1
     else:
         with pytest.raises(RegraNegocioError):
             executar_acao(ag, acao, _u(dados.prestador))
-        db.session.refresh(ag)
+        ag.recarregar()
         assert ag.status == status
-        assert Notificacao.query.count() == antes
+        assert Notificacao.contar() == antes
 
 
 @pytest.mark.parametrize("status", [CONCLUIDO, CANCELADO])
@@ -259,22 +257,24 @@ def test_prestador_nao_usa_cancelar_em_pendente(app, dados):
 
 def test_confirmar_falha_se_bairro_desativado(app, dados):
     ag = _novo(dados)
-    db.session.get(BairroCobertura, dados.bps).ativo = False
-    db.session.commit()
+    _r = BairroCobertura.buscar(dados.bps)
+    _r.ativo = False
+    _r.salvar()
     with pytest.raises(RegraNegocioError):
         executar_acao(ag, "confirmar", _u(dados.prestador))
-    db.session.refresh(ag)
+    ag.recarregar()
     assert ag.status == PENDENTE
     assert ag.unidade_movel_id is None
 
 
 def test_confirmar_falha_se_van_desativada(app, dados):
     ag = _novo(dados)
-    db.session.get(UnidadeMovel, dados.van).ativo = False
-    db.session.commit()
+    _r = UnidadeMovel.buscar(dados.van)
+    _r.ativo = False
+    _r.salvar()
     with pytest.raises(RegraNegocioError):
         executar_acao(ag, "confirmar", _u(dados.prestador))
-    db.session.refresh(ag)
+    ag.recarregar()
     assert ag.status == PENDENTE
 
 
@@ -283,7 +283,7 @@ def test_confirmar_falha_se_recurso_ja_alocado(app, dados):
     pendente = _direto(dados, status=PENDENTE)
     with pytest.raises(RegraNegocioError):
         executar_acao(pendente, "confirmar", _u(dados.prestador))
-    db.session.refresh(pendente)
+    pendente.recarregar()
     assert pendente.status == PENDENTE
     assert pendente.unidade_movel_id is None
 

@@ -9,7 +9,7 @@ from models import (
     CANCELADO, CONCLUIDO, CONFIRMADO, EM_ATENDIMENTO, EM_DESLOCAMENTO,
     FORMAS_PAGAMENTO, HORAS_ATENDIMENTO, MULTIPLICADORES, PENDENTE,
     PERFIL_CLIENTE, PERFIL_PRESTADOR, STATUS_ATIVOS, TIPO_LOJA, TIPO_MOVEL, TIPOS,
-    Agendamento, AgendamentoServico, BairroCobertura, Notificacao, Pet, PostoFixo,
+    Agendamento, BairroCobertura, ItemAgendamento, Notificacao, Pet, PostoFixo,
     Servico, UnidadeMovel, Usuario, db,
 )
 
@@ -33,7 +33,7 @@ def calcular_preco(preco_base: float, porte: str) -> float:
     return (centavos * percentual + 50) // 100 / 100
 
 
-def calcular_total(servicos: list[Servico], porte: str) -> float:
+def calcular_total(servicos: list, porte: str) -> float:
     return round(sum(calcular_preco(s.preco_base, porte) for s in servicos), 2)
 
 
@@ -44,7 +44,7 @@ def buscar_bairro(nome: str | None) -> BairroCobertura | None:
     chave = (nome or "").strip().casefold()
     if not chave:
         return None
-    for bairro in BairroCobertura.query.all():
+    for bairro in BairroCobertura.listar():
         if bairro.nome_bairro.strip().casefold() == chave:
             return bairro
     return None
@@ -63,40 +63,49 @@ def _modelo_recurso(tipo: str):
 
 def capacidade(tipo: str) -> int:
     """Quantidade de recursos ativos (vans ou baias) da modalidade."""
-    return _modelo_recurso(tipo).query.filter_by(ativo=True).count()
+    return _modelo_recurso(tipo).contar({"ativo": True})
 
 
 def ocupados(tipo: str, data_hora: datetime, ignorar_id: int | None = None) -> int:
     """Atendimentos ativos da modalidade a menos de 1 hora de `data_hora`."""
-    consulta = Agendamento.query.filter(
-        Agendamento.tipo_atendimento == tipo,
-        Agendamento.status.in_(STATUS_ATIVOS),
-        Agendamento.data_hora > data_hora - JANELA,
-        Agendamento.data_hora < data_hora + JANELA,
-    )
+    filtro = {
+        "tipo_atendimento": tipo,
+        "status": {"$in": list(STATUS_ATIVOS)},
+        "data_hora": {"$gt": data_hora - JANELA, "$lt": data_hora + JANELA},
+    }
     if ignorar_id is not None:
-        consulta = consulta.filter(Agendamento.id != ignorar_id)
-    return consulta.count()
+        filtro["_id"] = {"$ne": ignorar_id}
+    return Agendamento.contar(filtro)
 
 
 def horarios_disponiveis(tipo: str, dia: date, agora: datetime | None = None) -> list[dict]:
+    """Os 10 horários do dia e se cada um ainda aceita agendamento.
+
+    Lê de uma vez os atendimentos ativos do dia (mais a janela de 1 hora nas
+    pontas) e conta em memória: uma consulta ao banco em vez de dez.
+    """
     agora = agora or datetime.now()
     vagas = capacidade(tipo)
+    inicio = datetime.combine(dia, time(HORAS_ATENDIMENTO[0], 0))
+    fim = datetime.combine(dia, time(HORAS_ATENDIMENTO[-1], 0))
+    marcados = [doc["data_hora"] for doc in db["agendamentos"].find({
+        "tipo_atendimento": tipo,
+        "status": {"$in": list(STATUS_ATIVOS)},
+        "data_hora": {"$gt": inicio - JANELA, "$lt": fim + JANELA},
+    }, {"data_hora": 1})]
     horarios = []
     for hora in HORAS_ATENDIMENTO:
         slot = datetime.combine(dia, time(hora, 0))
-        livre = slot > agora and ocupados(tipo, slot) < vagas
-        horarios.append({"hora": f"{hora:02d}:00", "livre": livre})
+        ocupacao = sum(abs(marcado - slot) < JANELA for marcado in marcados)
+        horarios.append({"hora": f"{hora:02d}:00", "livre": slot > agora and ocupacao < vagas})
     return horarios
 
 
 # --- Notificações ----------------------------------------------------------
 
 def notificar(usuario_id: int, mensagem: str) -> Notificacao:
-    """Registra uma notificação na sessão (o commit fica com quem chamou)."""
-    notificacao = Notificacao(usuario_id=usuario_id, mensagem=mensagem)
-    db.session.add(notificacao)
-    return notificacao
+    """Grava uma notificação para o usuário (coleção `notificacoes`)."""
+    return Notificacao(usuario_id=usuario_id, mensagem=mensagem).salvar()
 
 
 def _rotulo_agendamento(ag: Agendamento) -> str:
@@ -120,14 +129,14 @@ def criar_agendamento(cliente: Usuario, pet_id, servico_ids: list, tipo: str,
     """Valida e grava um agendamento Pendente. Em falha, nada é gravado."""
     agora = agora or datetime.now()
 
-    pet = db.session.get(Pet, _para_int(pet_id) or 0)
+    pet = Pet.buscar(_para_int(pet_id))
     if pet is None or pet.cliente_id != cliente.id:
         raise RegraNegocioError("Selecione um pet válido.")
 
     ids = list(dict.fromkeys(_para_int(i) for i in (servico_ids or [])))
     if not ids:
         raise RegraNegocioError("Selecione ao menos um serviço.")
-    servicos = [db.session.get(Servico, i or 0) for i in ids]
+    servicos = [Servico.buscar(i) for i in ids]
     if any(s is None for s in servicos):
         raise RegraNegocioError("Serviço selecionado não existe.")
 
@@ -170,14 +179,11 @@ def criar_agendamento(cliente: Usuario, pet_id, servico_ids: list, tipo: str,
         valor_total=calcular_total(servicos, pet.porte),
     )
     for servico in servicos:
-        ag.itens.append(AgendamentoServico(
-            servico_id=servico.id,
-            preco_aplicado=calcular_preco(servico.preco_base, pet.porte)))
-    db.session.add(ag)
-    db.session.flush()
+        ag.itens.append(ItemAgendamento.de_servico(
+            servico, calcular_preco(servico.preco_base, pet.porte)))
+    ag.salvar()
     notificar(cliente.id, f"{_rotulo_agendamento(ag)}: solicitação recebida. "
                           f"Status: {PENDENTE} — aguardando confirmação da equipe.")
-    db.session.commit()
     return ag
 
 
@@ -236,20 +242,16 @@ def acoes_disponiveis(ag: Agendamento, usuario: Usuario) -> list[tuple[str, str]
 
 def _alocar_recurso(ag: Agendamento):
     """Primeiro recurso ativo da modalidade sem outro atendimento na janela."""
-    coluna = (Agendamento.unidade_movel_id if ag.tipo_atendimento == TIPO_MOVEL
-              else Agendamento.posto_fixo_id)
-    em_uso = {
-        linha[0] for linha in db.session.query(coluna).filter(
-            Agendamento.id != ag.id,
-            Agendamento.tipo_atendimento == ag.tipo_atendimento,
-            Agendamento.status.in_((CONFIRMADO, EM_DESLOCAMENTO, EM_ATENDIMENTO)),
-            Agendamento.data_hora > ag.data_hora - JANELA,
-            Agendamento.data_hora < ag.data_hora + JANELA,
-            coluna.isnot(None),
-        )
-    }
+    campo = "unidade_movel_id" if ag.tipo_atendimento == TIPO_MOVEL else "posto_fixo_id"
+    em_uso = set(db["agendamentos"].distinct(campo, {
+        "_id": {"$ne": ag.id},
+        "tipo_atendimento": ag.tipo_atendimento,
+        "status": {"$in": [CONFIRMADO, EM_DESLOCAMENTO, EM_ATENDIMENTO]},
+        "data_hora": {"$gt": ag.data_hora - JANELA, "$lt": ag.data_hora + JANELA},
+        campo: {"$ne": None},
+    }))
     modelo = _modelo_recurso(ag.tipo_atendimento)
-    for recurso in modelo.query.filter_by(ativo=True).order_by(modelo.id):
+    for recurso in modelo.listar({"ativo": True}):
         if recurso.id not in em_uso:
             return recurso
     return None
@@ -281,8 +283,8 @@ def executar_acao(ag: Agendamento, acao: str, usuario: Usuario) -> Agendamento:
     novo_status = transicao[3]
     detalhe = _confirmar(ag) if acao == "confirmar" else _DETALHES[acao]
     ag.status = novo_status
+    ag.salvar()
     notificar(ag.cliente_id, f"{_rotulo_agendamento(ag)}: {detalhe} Status: {novo_status}.")
-    db.session.commit()
     return ag
 
 
@@ -290,13 +292,10 @@ def executar_acao(ag: Agendamento, acao: str, usuario: Usuario) -> Agendamento:
 
 def agenda_do_dia(dia: date, tipo: str | None = None) -> list[Agendamento]:
     inicio = datetime.combine(dia, time.min)
-    consulta = Agendamento.query.filter(
-        Agendamento.data_hora >= inicio,
-        Agendamento.data_hora < inicio + timedelta(days=1),
-    )
+    filtro = {"data_hora": {"$gte": inicio, "$lt": inicio + timedelta(days=1)}}
     if tipo:
-        consulta = consulta.filter(Agendamento.tipo_atendimento == tipo)
-    return consulta.order_by(Agendamento.data_hora, Agendamento.id).all()
+        filtro["tipo_atendimento"] = tipo
+    return Agendamento.listar(filtro, [("data_hora", 1), ("_id", 1)])
 
 
 def resumo_do_dia(dia: date) -> dict:

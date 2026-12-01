@@ -5,7 +5,7 @@ import pytest
 
 from conftest import login
 from models import (
-    CONCLUIDO, TIPO_LOJA, Agendamento, Pet, Usuario, db,
+    CONCLUIDO, TIPO_LOJA, Agendamento, Pet, Usuario,
 )
 
 PET = {"nome": "Rex", "especie": "Cão", "porte": "Medio", "restricoes_medicas": "Medo de secador"}
@@ -16,10 +16,10 @@ def _html(resposta):
 
 
 def _agendar_direto(dados, pet_id, cliente_id):
-    db.session.add(Agendamento(
+    Agendamento(
         cliente_id=cliente_id, pet_id=pet_id, data_hora=datetime(2026, 3, 3, 10, 0),
-        tipo_atendimento=TIPO_LOJA, status=CONCLUIDO, forma_pagamento="PIX", valor_total=75.0))
-    db.session.commit()
+        tipo_atendimento=TIPO_LOJA, status=CONCLUIDO, forma_pagamento="PIX",
+        valor_total=75.0).salvar()
 
 
 # --- Acesso ----------------------------------------------------------------
@@ -37,7 +37,7 @@ def test_prestador_nao_acessa_pets(client, dados):
     assert resposta.status_code == 302
     assert resposta.headers["Location"].endswith("/")
     client.post("/pets/novo", data=PET)
-    assert Pet.query.count() == 2
+    assert Pet.contar() == 2
 
 
 # --- Pets ------------------------------------------------------------------
@@ -54,7 +54,7 @@ def test_cria_pet(client, dados):
     login(client, "cliente@teste.com")
     resposta = client.post("/pets/novo", data=PET)
     assert resposta.status_code == 302
-    pet = Pet.query.filter_by(nome="Rex").one()
+    pet = Pet.unico(dict(nome="Rex"))
     assert pet.cliente_id == dados.cliente
     assert (pet.especie, pet.porte, pet.restricoes_medicas) == ("Cão", "Medio", "Medo de secador")
 
@@ -62,7 +62,7 @@ def test_cria_pet(client, dados):
 def test_restricao_vazia_vira_nulo(client, dados):
     login(client, "cliente@teste.com")
     client.post("/pets/novo", data={**PET, "restricoes_medicas": "   "})
-    assert Pet.query.filter_by(nome="Rex").one().restricoes_medicas is None
+    assert Pet.unico(dict(nome="Rex")).restricoes_medicas is None
 
 
 @pytest.mark.parametrize("campo,valor", [
@@ -72,7 +72,7 @@ def test_pet_invalido(client, dados, campo, valor):
     login(client, "cliente@teste.com")
     resposta = client.post("/pets/novo", data={**PET, campo: valor})
     assert resposta.status_code == 400
-    assert Pet.query.count() == 2
+    assert Pet.contar() == 2
 
 
 def test_edita_pet(client, dados):
@@ -81,7 +81,7 @@ def test_edita_pet(client, dados):
     resposta = client.post(f"/pets/{dados.thor}/editar", data={
         "nome": "Thor", "especie": "Cão", "porte": "Medio", "restricoes_medicas": ""})
     assert resposta.status_code == 302
-    thor = db.session.get(Pet, dados.thor)
+    thor = Pet.buscar(dados.thor)
     assert thor.porte == "Medio"
     assert thor.restricoes_medicas is None
 
@@ -90,8 +90,7 @@ def test_edicao_invalida_nao_altera(client, dados):
     login(client, "cliente@teste.com")
     resposta = client.post(f"/pets/{dados.thor}/editar", data={**PET, "porte": "Gigante"})
     assert resposta.status_code == 400
-    db.session.expire_all()
-    thor = db.session.get(Pet, dados.thor)
+    thor = Pet.buscar(dados.thor)
     assert (thor.nome, thor.porte) == ("Thor", "Grande")
 
 
@@ -99,7 +98,7 @@ def test_nao_edita_pet_alheio(client, dados):
     login(client, "cliente@teste.com")
     assert client.get(f"/pets/{dados.luna}/editar").status_code == 404
     assert client.post(f"/pets/{dados.luna}/editar", data=PET).status_code == 404
-    assert db.session.get(Pet, dados.luna).nome == "Luna"
+    assert Pet.buscar(dados.luna).nome == "Luna"
 
 
 def test_pet_inexistente(client, dados):
@@ -111,20 +110,20 @@ def test_pet_inexistente(client, dados):
 def test_nao_exclui_pet_alheio(client, dados):
     login(client, "cliente@teste.com")
     assert client.post(f"/pets/{dados.luna}/excluir").status_code == 404
-    assert db.session.get(Pet, dados.luna) is not None
+    assert Pet.buscar(dados.luna) is not None
 
 
 def test_exclui_pet_sem_agendamento(client, dados):
     login(client, "cliente@teste.com")
     resposta = client.post(f"/pets/{dados.thor}/excluir")
     assert resposta.status_code == 302
-    assert db.session.get(Pet, dados.thor) is None
+    assert Pet.buscar(dados.thor) is None
 
 
 def test_excluir_exige_post(client, dados):
     login(client, "cliente@teste.com")
     assert client.get(f"/pets/{dados.thor}/excluir").status_code == 405
-    assert db.session.get(Pet, dados.thor) is not None
+    assert Pet.buscar(dados.thor) is not None
 
 
 def test_nao_exclui_pet_com_agendamento(client, dados):
@@ -132,7 +131,7 @@ def test_nao_exclui_pet_com_agendamento(client, dados):
     login(client, "cliente@teste.com")
     resposta = client.post(f"/pets/{dados.thor}/excluir", follow_redirects=True)
     assert "possui agendamentos" in _html(resposta)
-    assert db.session.get(Pet, dados.thor) is not None
+    assert Pet.buscar(dados.thor) is not None
 
 
 def test_lista_mostra_atendimentos_concluidos(client, dados):
@@ -152,7 +151,7 @@ def test_edita_perfil(client, dados):
         "email": "hacker@evil.example", "perfil": "PRESTADOR",
     })
     assert resposta.status_code == 302
-    usuario = db.session.get(Usuario, dados.cliente)
+    usuario = Usuario.buscar(dados.cliente)
     assert (usuario.nome, usuario.telefone, usuario.bairro) == (
         "Carlos Silva", "(35) 91111-2222", "Varginha")
     assert usuario.endereco_completo == "Rua Nova, 5"
@@ -164,4 +163,4 @@ def test_perfil_nome_obrigatorio(client, dados):
     login(client, "cliente@teste.com")
     resposta = client.post("/perfil", data={"nome": "  ", "telefone": "", "bairro": ""})
     assert resposta.status_code == 400
-    assert db.session.get(Usuario, dados.cliente).nome == "Carlos Cliente"
+    assert Usuario.buscar(dados.cliente).nome == "Carlos Cliente"

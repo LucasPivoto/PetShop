@@ -21,7 +21,7 @@
     <ul class="mt-4 space-y-1 text-sm">
       {% for item in ag.itens %}
         <li class="flex justify-between gap-3">
-          <span class="text-stone-700">{{ item.servico.nome_servico }}</span>
+          <span class="text-stone-700">{{ item.nome_servico }}</span>
           <span class="font-bold text-stone-900">{{ item.preco_aplicado|brl }}</span>
         </li>
       {% endfor %}

@@ -99,7 +99,7 @@
           {% endif %}
 
           <p><span class="font-extrabold text-stone-700">Serviços:</span>
-            {% for item in ag.itens %}{{ item.servico.nome_servico }}{{ ', ' if not loop.last }}{% endfor %}
+            {% for item in ag.itens %}{{ item.nome_servico }}{{ ', ' if not loop.last }}{% endfor %}
           </p>
 
           <p class="flex flex-wrap gap-x-5 gap-y-1 text-stone-600">

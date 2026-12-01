@@ -1,12 +1,21 @@
+"""Fixtures dos testes.
+
+Por padrão os testes usam um MongoDB em memória (mongomock), sem servidor.
+Para rodá-los contra um MongoDB de verdade (local ou Atlas), defina
+TEST_MONGODB_URI; cada teste usa um banco próprio, apagado ao final.
+"""
+import os
+import uuid
 from datetime import date, datetime
 from types import SimpleNamespace
 
+import bcrypt
 import pytest
-from werkzeug.security import generate_password_hash
+from pymongo.errors import PyMongoError
 
 from app import create_app
 from models import (
-    PERFIL_CLIENTE, PERFIL_PRESTADOR, BairroCobertura, Pet, PostoFixo,
+    PERFIL_CLIENTE, PERFIL_PRESTADOR, URI_MEMORIA, BairroCobertura, Pet, PostoFixo,
     Servico, UnidadeMovel, Usuario, db,
 )
 
@@ -14,22 +23,40 @@ from models import (
 AGORA = datetime(2026, 3, 2, 7, 0)
 DIA = date(2026, 3, 3)
 
-# O hash é caro de propósito; calculado uma vez para toda a suíte.
-_HASH_123456 = generate_password_hash("123456")
+# O BCrypt é lento de propósito; o hash é calculado uma vez para toda a suíte.
+_HASH_123456 = bcrypt.hashpw(b"123456", bcrypt.gensalt(4)).decode("ascii")
+
+URI_TESTES = os.environ.get("TEST_MONGODB_URI") or URI_MEMORIA
+
+
+def config_de_teste(**extra) -> dict:
+    """Configuração de um app de teste com banco novo e exclusivo."""
+    return {
+        "TESTING": True,
+        "MONGODB_URI": URI_TESTES,
+        "MONGODB_DB": f"petcare_teste_{uuid.uuid4().hex[:12]}",
+        "SEED_ON_START": False,
+        "CSRF_ENABLED": False,
+        **extra,
+    }
+
+
+@pytest.fixture(autouse=True)
+def _apagar_banco_de_teste():
+    """Apaga, ao fim de cada teste, o banco de teste que ele tiver usado."""
+    yield
+    if db.banco is not None and db.banco.name.startswith("petcare_teste_"):
+        try:
+            db.apagar_tudo()
+        except PyMongoError:
+            pass  # servidor inacessível de propósito (teste de falha de conexão)
 
 
 @pytest.fixture
-def app(tmp_path):
-    aplicacao = create_app({
-        "TESTING": True,
-        "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path}/t.db",
-        "SEED_ON_START": False,
-        "CSRF_ENABLED": False,
-    })
+def app():
+    aplicacao = create_app(config_de_teste())
     with aplicacao.app_context():
         yield aplicacao
-        db.session.remove()
-        db.engine.dispose()
 
 
 @pytest.fixture
@@ -38,11 +65,9 @@ def client(app):
 
 
 def _usuario(nome, email, perfil, bairro=None, endereco=None):
-    u = Usuario(nome=nome, email=email, perfil=perfil, telefone="(35) 99999-0000",
-                bairro=bairro, endereco_completo=endereco)
-    u.senha_hash = _HASH_123456
-    db.session.add(u)
-    return u
+    return Usuario(nome=nome, email=email, perfil=perfil, telefone="(35) 99999-0000",
+                   bairro=bairro, endereco_completo=endereco,
+                   senha_hash=_HASH_123456).salvar()
 
 
 @pytest.fixture
@@ -52,26 +77,23 @@ def dados(app):
     maria = _usuario("Maria Souza", "maria@teste.com", PERFIL_CLIENTE,
                      "Centro", "Praça Theodomiro Santiago, 45")
     prestador = _usuario("Equipe PetMóvel", "admin@petmovel.com", PERFIL_PRESTADOR)
-    db.session.flush()
 
     thor = Pet(cliente_id=cliente.id, nome="Thor", especie="Cão", porte="Grande",
-               restricoes_medicas="Alergia a shampoo perfumado")
-    luna = Pet(cliente_id=maria.id, nome="Luna", especie="Gato", porte="Pequeno")
+               restricoes_medicas="Alergia a shampoo perfumado").salvar()
+    luna = Pet(cliente_id=maria.id, nome="Luna", especie="Gato", porte="Pequeno").salvar()
     banho = Servico(nome_servico="Banho Completo", descricao="Banho", preco_base=50.0,
-                    duracao_minutos=45)
+                    duracao_minutos=45).salvar()
     unhas = Servico(nome_servico="Corte de Unhas", descricao="Unhas", preco_base=20.0,
-                    duracao_minutos=15)
-    centro = BairroCobertura(nome_bairro="Centro", ativo=True)
-    bps = BairroCobertura(nome_bairro="BPS", ativo=True)
-    cruzeiro = BairroCobertura(nome_bairro="Cruzeiro", ativo=False)
+                    duracao_minutos=15).salvar()
+    centro = BairroCobertura(nome_bairro="Centro", ativo=True).salvar()
+    bps = BairroCobertura(nome_bairro="BPS", ativo=True).salvar()
+    cruzeiro = BairroCobertura(nome_bairro="Cruzeiro", ativo=False).salvar()
     van = UnidadeMovel(modelo="Van PetMóvel 01", placa="ABC-1D23",
-                       profissional_responsavel="João Ferreira", ativo=True)
+                       profissional_responsavel="João Ferreira", ativo=True).salvar()
     baia1 = PostoFixo(identificacao_mesa="Baia 01 - Loja Física",
-                      responsavel_setor="Ana Lima", ativo=True)
+                      responsavel_setor="Ana Lima", ativo=True).salvar()
     baia2 = PostoFixo(identificacao_mesa="Baia 02 - Loja Física",
-                      responsavel_setor="Pedro Santos", ativo=True)
-    db.session.add_all([thor, luna, banho, unhas, centro, bps, cruzeiro, van, baia1, baia2])
-    db.session.commit()
+                      responsavel_setor="Pedro Santos", ativo=True).salvar()
 
     return SimpleNamespace(
         cliente=cliente.id, maria=maria.id, prestador=prestador.id,

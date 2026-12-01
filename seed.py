@@ -1,10 +1,18 @@
-"""Dados iniciais do PetMóvel Itajubá, criados na primeira execução."""
+"""Dados iniciais do Pet Care (PetMóvel Itajubá), criados na primeira execução.
+
+Também pode ser rodado à mão para recriar os dados de demonstração com as
+datas de hoje, apagando tudo o que houver no banco configurado:
+
+    python seed.py --resetar
+"""
+import sys
 from datetime import datetime, time, timedelta
 
 from models import (
     CONCLUIDO, CONFIRMADO, EM_ATENDIMENTO, PENDENTE, PERFIL_CLIENTE,
-    PERFIL_PRESTADOR, TIPO_LOJA, TIPO_MOVEL, Agendamento, AgendamentoServico,
-    BairroCobertura, Notificacao, Pet, PostoFixo, Servico, UnidadeMovel, Usuario, db,
+    PERFIL_PRESTADOR, TIPO_LOJA, TIPO_MOVEL, Agendamento, BairroCobertura,
+    EmailDuplicadoError, ItemAgendamento, Notificacao, Pet, PostoFixo, Servico,
+    UnidadeMovel, Usuario, db,
 )
 from services import calcular_preco, calcular_total
 
@@ -15,8 +23,7 @@ def _usuario(nome, email, perfil, telefone, endereco=None, bairro=None):
     usuario = Usuario(nome=nome, email=email, perfil=perfil, telefone=telefone,
                       endereco_completo=endereco, bairro=bairro)
     usuario.set_senha(SENHA_PADRAO)
-    db.session.add(usuario)
-    return usuario
+    return usuario.salvar()
 
 
 def _agendamento(pet, servicos, tipo, quando, status, pagamento,
@@ -32,16 +39,14 @@ def _agendamento(pet, servicos, tipo, quando, status, pagamento,
         ag.endereco_atendimento = pet.cliente.endereco_completo
         ag.bairro_atendimento = pet.cliente.bairro
     for servico in servicos:
-        ag.itens.append(AgendamentoServico(
-            servico_id=servico.id,
-            preco_aplicado=calcular_preco(servico.preco_base, pet.porte)))
-    db.session.add(ag)
-    db.session.flush()
-    db.session.add(Notificacao(
+        ag.itens.append(ItemAgendamento.de_servico(
+            servico, calcular_preco(servico.preco_base, pet.porte)))
+    ag.salvar()
+    Notificacao(
         usuario_id=pet.cliente_id,
         mensagem=f"Agendamento #{ag.id} ({pet.nome}, {quando:%d/%m/%Y %H:%M}): "
                  f"{mensagem} Status: {status}.",
-    ))
+    ).salvar()
     return ag
 
 
@@ -58,7 +63,6 @@ def popular(agora: datetime | None = None) -> None:
     maria = _usuario(
         "Maria Souza", "maria@teste.com", PERFIL_CLIENTE, "(35) 99123-4567",
         "Praça Theodomiro Santiago, 45, Itajubá-MG", "Centro")
-    db.session.flush()
 
     thor = Pet(cliente_id=carlos.id, nome="Thor", especie="Cão", porte="Grande",
                restricoes_medicas="Alergia a shampoo perfumado")
@@ -92,9 +96,9 @@ def popular(agora: datetime | None = None) -> None:
     baia2 = PostoFixo(identificacao_mesa="Baia 02 - Loja Física",
                       responsavel_setor="Pedro Santos", ativo=True)
 
-    db.session.add_all([thor, bob, luna, banho, tosa_higienica, tosa_completa, unhas,
-                        hidratacao, *bairros, van, baia1, baia2])
-    db.session.flush()
+    for registro in (thor, bob, luna, banho, tosa_higienica, tosa_completa, unhas,
+                     hidratacao, *bairros, van, baia1, baia2):
+        registro.salvar()
 
     # Um agendamento em cada estado relevante, para o sistema abrir populado.
     _agendamento(
@@ -114,12 +118,31 @@ def popular(agora: datetime | None = None) -> None:
         PENDENTE, "PIX",
         mensagem="solicitação recebida.")
 
-    db.session.commit()
-
 
 def popular_se_vazio() -> bool:
     """Popula o banco apenas se ele ainda não tiver usuários."""
-    if Usuario.query.count() > 0:
+    if Usuario.contar() > 0:
         return False
-    popular()
+    try:
+        popular()
+    except EmailDuplicadoError:
+        # Outra instância do sistema começou a popular o mesmo banco ao mesmo tempo.
+        return False
     return True
+
+
+def resetar() -> None:
+    """Apaga todas as coleções e recria os dados de demonstração."""
+    db.apagar_tudo()
+    db.criar_indices()
+    popular()
+
+
+if __name__ == "__main__":
+    if "--resetar" not in sys.argv[1:]:
+        print("Uso: python seed.py --resetar   (apaga o banco e recria os dados de demonstração)")
+        sys.exit(2)
+    from app import create_app
+    create_app({"SEED_ON_START": False})
+    resetar()
+    print(f"Dados de demonstração recriados no banco '{db.banco.name}'.")

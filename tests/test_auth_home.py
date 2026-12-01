@@ -3,8 +3,8 @@ import re
 import pytest
 
 from app import create_app
-from conftest import login
-from models import PERFIL_CLIENTE, Usuario, db
+from conftest import config_de_teste, login
+from models import PERFIL_CLIENTE, Usuario
 
 CADASTRO = {
     "nome": "Nova Tutora", "email": "nova@teste.com", "senha": "segredo1",
@@ -51,7 +51,7 @@ def test_cadastro_cria_cliente_e_loga(client, app):
     resposta = client.post("/cadastro", data=CADASTRO)
     assert resposta.status_code == 302
     assert resposta.headers["Location"].endswith("/pets")
-    usuario = Usuario.query.filter_by(email="nova@teste.com").one()
+    usuario = Usuario.unico(dict(email="nova@teste.com"))
     assert usuario.perfil == PERFIL_CLIENTE
     assert usuario.check_senha("segredo1")
     assert usuario.bairro == "Centro"
@@ -61,38 +61,38 @@ def test_cadastro_cria_cliente_e_loga(client, app):
 
 def test_cadastro_ignora_perfil_prestador(client, app):
     client.post("/cadastro", data={**CADASTRO, "perfil": "PRESTADOR"})
-    assert Usuario.query.filter_by(email="nova@teste.com").one().perfil == PERFIL_CLIENTE
+    assert Usuario.unico(dict(email="nova@teste.com")).perfil == PERFIL_CLIENTE
 
 
 def test_cadastro_normaliza_email(client, app):
     client.post("/cadastro", data={**CADASTRO, "email": "  Nova@Teste.COM "})
-    assert Usuario.query.one().email == "nova@teste.com"
+    assert Usuario.unico().email == "nova@teste.com"
 
 
 def test_cadastro_email_duplicado(client, dados):
     resposta = client.post("/cadastro", data={**CADASTRO, "email": "CLIENTE@teste.com"})
-    assert resposta.status_code == 400
+    assert resposta.status_code == 409
     assert "já está cadastrado" in _html(resposta)
-    assert Usuario.query.count() == 3
+    assert Usuario.contar() == 3
 
 
 def test_cadastro_senha_curta(client, app):
     resposta = client.post("/cadastro", data={**CADASTRO, "senha": "123"})
     assert resposta.status_code == 400
-    assert Usuario.query.count() == 0
+    assert Usuario.contar() == 0
 
 
 @pytest.mark.parametrize("campo", ["nome", "email"])
 def test_cadastro_campos_obrigatorios(client, app, campo):
     resposta = client.post("/cadastro", data={**CADASTRO, campo: "   "})
     assert resposta.status_code == 400
-    assert Usuario.query.count() == 0
+    assert Usuario.contar() == 0
 
 
 def test_cadastro_email_sem_arroba(client, app):
     resposta = client.post("/cadastro", data={**CADASTRO, "email": "invalido"})
     assert resposta.status_code == 400
-    assert Usuario.query.count() == 0
+    assert Usuario.contar() == 0
 
 
 # --- Login -----------------------------------------------------------------
@@ -148,18 +148,14 @@ def test_logout(client, dados):
 
 def test_usuario_removido_perde_sessao(client, dados):
     login(client, "admin@petmovel.com")
-    db.session.delete(db.session.get(Usuario, dados.prestador))
-    db.session.commit()
+    Usuario.buscar(dados.prestador).excluir()
     assert "Entrar" in _html(client.get("/"))
 
 
 # --- CSRF ------------------------------------------------------------------
 
 def test_csrf_exigido(tmp_path):
-    aplicacao = create_app({
-        "TESTING": True, "SEED_ON_START": False,
-        "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path}/csrf.db",
-    })
+    aplicacao = create_app(config_de_teste(CSRF_ENABLED=True))
     cliente_http = aplicacao.test_client()
     credenciais = {"email": "x@x.com", "senha": "123456"}
 

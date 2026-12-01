@@ -1,32 +1,43 @@
-"""PetMóvel Itajubá — aplicação Flask (rotas, autenticação e inicialização)."""
+"""Pet Care / PetMóvel Itajubá — aplicação Flask (rotas, autenticação e inicialização).
+
+Os dados ficam no MongoDB (Atlas ou local), indicado pela variável MONGODB_URI
+ou pelo arquivo .env. Sem ela, o sistema roda com um banco em memória.
+"""
 import hmac
 import math
 import os
 import secrets
 import socket
+from collections import Counter
 from datetime import date, datetime, timedelta
 from functools import wraps
+
+from dotenv import load_dotenv
 
 from flask import (
     Flask, abort, flash, g, jsonify, redirect, render_template, request, session,
     url_for,
 )
 from markupsafe import Markup
+from pymongo.errors import PyMongoError
 from werkzeug.routing import IntegerConverter
 
-import seed
-from models import (
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# Lê o .env da raiz do projeto (MONGODB_URI, SECRET_KEY...). Variáveis já
+# definidas no sistema têm prioridade sobre o arquivo.
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
+import seed  # noqa: E402  (depois do .env, que define a conexão)
+from models import (  # noqa: E402
     CONCLUIDO, ESPECIES, FORMAS_PAGAMENTO, MULTIPLICADORES, PERFIL_CLIENTE,
     PERFIL_PRESTADOR, PORTES, STATUS_ATIVOS, TIPO_LOJA, TIPO_MOVEL, TIPOS,
-    Agendamento, AgendamentoServico, BairroCobertura, Notificacao, Pet, PostoFixo,
-    Servico, UnidadeMovel, Usuario, db,
+    Agendamento, BairroCobertura, EmailDuplicadoError, Notificacao, Pet, PostoFixo,
+    Servico, UnidadeMovel, Usuario, db, uri_configurada,
 )
-from services import (
+from services import (  # noqa: E402
     ANTECEDENCIA_MAXIMA, RegraNegocioError, acoes_disponiveis, agenda_do_dia, buscar_bairro,
     criar_agendamento, executar_acao, horarios_disponiveis, resumo_do_dia,
 )
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Depoimentos ilustrativos exibidos na página inicial (tutores fictícios).
 DEPOIMENTOS = (
@@ -100,7 +111,7 @@ def datahora(valor) -> str:
 
 
 class IdConverter(IntegerConverter):
-    """`<id:...>` nas rotas: inteiro que cabe numa chave do SQLite; acima disso, 404."""
+    """`<id:...>` nas rotas: inteiro que cabe num int64 do MongoDB; acima disso, 404."""
 
     def __init__(self, mapa):
         super().__init__(mapa, max=2**63 - 1)
@@ -112,18 +123,17 @@ def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__)
     app.config.update(
         SECRET_KEY=os.environ.get("SECRET_KEY", "petmovel-dev-secret"),
-        SQLALCHEMY_DATABASE_URI="sqlite:///" + os.path.join(BASE_DIR, "petshop.db"),
+        MONGODB_URI=uri_configurada(),
+        MONGODB_DB=os.environ.get("MONGODB_DB") or "petcare",
         SEED_ON_START=True,
         CSRF_ENABLED=True,
     )
     if config:
         app.config.update(config)
 
-    db.init_app(app)
-    with app.app_context():
-        db.create_all()
-        if app.config["SEED_ON_START"]:
-            seed.popular_se_vazio()
+    _conectar_banco(app)
+    if app.config["SEED_ON_START"] and seed.popular_se_vazio():
+        print(" * Banco vazio: dados de demonstração criados (seed automático).")
 
     app.url_map.converters["id"] = IdConverter
     app.add_template_filter(brl)
@@ -135,6 +145,25 @@ def create_app(config: dict | None = None) -> Flask:
     _registrar_rotas_prestador(app)
     _registrar_rotas_gestao(app)
     return app
+
+
+def _conectar_banco(app: Flask) -> None:
+    uri = app.config["MONGODB_URI"]
+    db.conectar(uri, app.config["MONGODB_DB"])
+    if db.em_memoria:
+        if not uri:
+            print(" * Aviso: MONGODB_URI não definida; usando um banco MongoDB em memória "
+                  "(os dados se perdem ao encerrar). Veja o README para conectar ao Atlas.")
+    else:
+        try:
+            db.verificar()
+        except PyMongoError as erro:
+            raise RuntimeError(
+                "Não foi possível conectar ao MongoDB indicado em MONGODB_URI. Confira a "
+                "string de conexão, a senha do usuário e se o seu IP está liberado em "
+                f"Network Access no Atlas. Detalhe: {erro}") from None
+        print(f" * Conectado ao MongoDB (banco '{db.banco.name}').")
+    db.criar_indices()
 
 
 def _registrar_ganchos(app: Flask) -> None:
@@ -150,7 +179,7 @@ def _registrar_ganchos(app: Flask) -> None:
     def carregar_usuario():
         g.usuario = None
         if "usuario_id" in session:
-            g.usuario = db.session.get(Usuario, session["usuario_id"])
+            g.usuario = Usuario.buscar(session["usuario_id"])
             if g.usuario is None:
                 session.pop("usuario_id", None)
 
@@ -168,8 +197,7 @@ def _registrar_ganchos(app: Flask) -> None:
     def variaveis_globais():
         nao_lidas = 0
         if g.get("usuario"):
-            nao_lidas = Notificacao.query.filter_by(
-                usuario_id=g.usuario.id, lida=False).count()
+            nao_lidas = Notificacao.contar({"usuario_id": g.usuario.id, "lida": False})
         return dict(
             usuario=g.get("usuario"), nao_lidas=nao_lidas,
             csrf_token=csrf_token, csrf_field=csrf_field,
@@ -182,9 +210,8 @@ def _registrar_rotas_publicas(app: Flask) -> None:
     def index():
         return render_template(
             "index.html",
-            servicos=Servico.query.order_by(Servico.id).all(),
-            bairros=BairroCobertura.query.filter_by(ativo=True)
-            .order_by(BairroCobertura.nome_bairro).all(),
+            servicos=Servico.listar(),
+            bairros=BairroCobertura.listar({"ativo": True}, [("nome_bairro", 1)]),
             depoimentos=DEPOIMENTOS,
         )
 
@@ -197,7 +224,7 @@ def _registrar_rotas_publicas(app: Flask) -> None:
             return render_template("login.html")
 
         email = request.form.get("email", "").strip().lower()
-        usuario = Usuario.query.filter_by(email=email).first() if email else None
+        usuario = Usuario.por_email(email) if email else None
         if usuario is None or not usuario.check_senha(request.form.get("senha", "")):
             flash("E-mail ou senha inválidos.", "erro")
             return render_template("login.html", email=email)
@@ -225,8 +252,6 @@ def _registrar_rotas_publicas(app: Flask) -> None:
             erro = "Informe um e-mail válido."
         elif len(senha) < 6:
             erro = "A senha deve ter ao menos 6 caracteres."
-        elif Usuario.query.filter_by(email=form["email"]).first():
-            erro = "Este e-mail já está cadastrado. Entre com a sua senha."
         if erro:
             flash(erro, "erro")
             return render_template("cadastro.html", form=form), 400
@@ -234,8 +259,11 @@ def _registrar_rotas_publicas(app: Flask) -> None:
         # O cadastro público sempre cria um tutor; a equipe vem do seed.
         usuario = Usuario(perfil=PERFIL_CLIENTE, **form)
         usuario.set_senha(senha)
-        db.session.add(usuario)
-        db.session.commit()
+        try:
+            usuario.salvar()  # o índice único de `usuarios.email` barra duplicidade
+        except EmailDuplicadoError:
+            flash("Este e-mail já está cadastrado. Entre com a sua senha.", "erro")
+            return render_template("cadastro.html", form=form), 409
         session["usuario_id"] = usuario.id
         flash("Cadastro concluído! Agora cadastre o seu primeiro pet.", "sucesso")
         return redirect("/pets")
@@ -249,7 +277,7 @@ def _registrar_rotas_publicas(app: Flask) -> None:
 
 def _pet_do_cliente(pet_id: int) -> Pet:
     """Pet do usuário logado; o de outro tutor responde 404, como se não existisse."""
-    pet = db.session.get(Pet, pet_id)
+    pet = Pet.buscar(pet_id)
     if pet is None or pet.cliente_id != g.usuario.id:
         abort(404)
     return pet
@@ -284,7 +312,7 @@ def _registrar_rotas_perfil_e_pets(app: Flask) -> None:
             g.usuario.nome = nome
             for campo in ("telefone", "endereco_completo", "bairro"):
                 setattr(g.usuario, campo, request.form.get(campo, "").strip())
-            db.session.commit()
+            g.usuario.salvar()
             flash("Perfil atualizado.", "sucesso")
             return redirect(url_for("perfil"))
         return render_template("perfil.html")
@@ -292,10 +320,9 @@ def _registrar_rotas_perfil_e_pets(app: Flask) -> None:
     @app.get("/pets")
     @cliente_required
     def pets():
-        concluidos = dict(
-            db.session.query(Agendamento.pet_id, db.func.count(Agendamento.id))
-            .filter(Agendamento.cliente_id == g.usuario.id, Agendamento.status == CONCLUIDO)
-            .group_by(Agendamento.pet_id).all())
+        concluidos = Counter(
+            doc["pet_id"] for doc in db["agendamentos"].find(
+                {"cliente_id": g.usuario.id, "status": CONCLUIDO}, {"pet_id": 1}))
         return render_template("pets.html", pets=g.usuario.pets, concluidos=concluidos)
 
     @app.route("/pets/novo", methods=["GET", "POST"])
@@ -305,8 +332,7 @@ def _registrar_rotas_perfil_e_pets(app: Flask) -> None:
         if request.method == "POST":
             form, erro = _ler_pet_do_formulario()
             if erro is None:
-                db.session.add(Pet(cliente_id=g.usuario.id, **form))
-                db.session.commit()
+                Pet(cliente_id=g.usuario.id, **form).salvar()
                 flash(f"{form['nome']} foi cadastrado.", "sucesso")
                 return redirect(url_for("pets"))
             flash(erro, "erro")
@@ -324,7 +350,7 @@ def _registrar_rotas_perfil_e_pets(app: Flask) -> None:
             if erro is None:
                 for campo, valor in form.items():
                     setattr(pet, campo, valor)
-                db.session.commit()
+                pet.salvar()
                 flash(f"Dados de {pet.nome} atualizados.", "sucesso")
                 return redirect(url_for("pets"))
             flash(erro, "erro")
@@ -335,23 +361,22 @@ def _registrar_rotas_perfil_e_pets(app: Flask) -> None:
     @cliente_required
     def pet_excluir(pet_id):
         pet = _pet_do_cliente(pet_id)
-        if pet.agendamentos:
+        if Agendamento.contar({"pet_id": pet.id}):
             flash("Este pet possui agendamentos e não pode ser excluído.", "erro")
         else:
-            nome = pet.nome
-            db.session.delete(pet)
-            db.session.commit()
-            flash(f"{nome} foi removido.", "info")
+            pet.excluir()
+            flash(f"{pet.nome} foi removido.", "info")
         return redirect(url_for("pets"))
 
 
 def _contexto_agendar(form: dict) -> dict:
     """Dados da tela de agendamento, inclusive o JSON usado pelo JavaScript."""
-    servicos = Servico.query.order_by(Servico.id).all()
-    bairros = BairroCobertura.query.order_by(BairroCobertura.nome_bairro).all()
+    servicos = Servico.listar()
+    bairros = BairroCobertura.listar(ordem=[("nome_bairro", 1)])
+    pets = g.usuario.pets
     dados = {
         "pets": [{"id": p.id, "nome": p.nome, "especie": p.especie, "porte": p.porte}
-                 for p in g.usuario.pets],
+                 for p in pets],
         "servicos": [{"id": s.id, "nome": s.nome_servico, "preco_base": s.preco_base,
                       "duracao": s.duracao_minutos} for s in servicos],
         "multiplicadores": MULTIPLICADORES,
@@ -359,7 +384,7 @@ def _contexto_agendar(form: dict) -> dict:
         "tipoMovel": TIPO_MOVEL,
         "tipoLoja": TIPO_LOJA,
     }
-    return dict(pets=g.usuario.pets, servicos=servicos, bairros=bairros, dados=dados,
+    return dict(pets=pets, servicos=servicos, bairros=bairros, dados=dados,
                 form=form, formas=FORMAS_PAGAMENTO, hoje=date.today().isoformat(),
                 limite=(date.today() + ANTECEDENCIA_MAXIMA).isoformat())
 
@@ -369,12 +394,13 @@ def _registrar_rotas_agendamento(app: Flask) -> None:
     @cliente_required
     def agendar():
         if request.method == "GET":
-            if not g.usuario.pets:
+            pets = g.usuario.pets
+            if not pets:
                 flash("Cadastre um pet antes de agendar.", "info")
                 return redirect(url_for("pet_novo"))
             bairro = buscar_bairro(g.usuario.bairro)
             form = {
-                "pet_id": str(g.usuario.pets[0].id), "servicos": [], "tipo": TIPO_LOJA,
+                "pet_id": str(pets[0].id), "servicos": [], "tipo": TIPO_LOJA,
                 "data": (date.today() + timedelta(days=1)).isoformat(), "hora": "",
                 "bairro": bairro.nome_bairro if bairro else "",
                 "endereco": g.usuario.endereco_completo or "", "forma_pagamento": "",
@@ -395,7 +421,6 @@ def _registrar_rotas_agendamento(app: Flask) -> None:
                 g.usuario, form["pet_id"], form["servicos"], form["tipo"], data_hora,
                 form["forma_pagamento"], bairro=form["bairro"], endereco=form["endereco"])
         except RegraNegocioError as erro:
-            db.session.rollback()
             flash(str(erro), "erro")
             return render_template("agendar.html", **_contexto_agendar(form)), 400
 
@@ -418,7 +443,7 @@ def _registrar_rotas_agendamento(app: Flask) -> None:
     @app.get("/meus-agendamentos")
     @cliente_required
     def meus_agendamentos():
-        todos = Agendamento.query.filter_by(cliente_id=g.usuario.id).all()
+        todos = Agendamento.listar({"cliente_id": g.usuario.id})
         ativos = sorted((a for a in todos if a.status in STATUS_ATIVOS),
                         key=lambda a: a.data_hora)
         historico = sorted((a for a in todos if a.status not in STATUS_ATIVOS),
@@ -430,7 +455,7 @@ def _registrar_rotas_agendamento(app: Flask) -> None:
     @app.post("/agendamentos/<id:ag_id>/acao")
     @login_required
     def agendamento_acao(ag_id):
-        ag = db.session.get(Agendamento, ag_id)
+        ag = Agendamento.buscar(ag_id)
         # Para um cliente, o agendamento de outro tutor "não existe".
         if ag is None or not (g.usuario.eh_prestador or ag.cliente_id == g.usuario.id):
             abort(404)
@@ -439,7 +464,6 @@ def _registrar_rotas_agendamento(app: Flask) -> None:
             flash(f"Agendamento #{ag.id} de {ag.pet.nome}: status atualizado para "
                   f"{ag.status}.", "sucesso")
         except RegraNegocioError as erro:
-            db.session.rollback()
             flash(str(erro), "erro")
         return redirect(destino_seguro(request.form.get("next"))
                         or pagina_inicial_do(g.usuario))
@@ -447,16 +471,15 @@ def _registrar_rotas_agendamento(app: Flask) -> None:
     @app.get("/notificacoes")
     @login_required
     def notificacoes():
-        lista = (Notificacao.query.filter_by(usuario_id=g.usuario.id)
-                 .order_by(Notificacao.criada_em.desc(), Notificacao.id.desc()).all())
+        lista = Notificacao.listar({"usuario_id": g.usuario.id},
+                                   [("criada_em", -1), ("_id", -1)])
         return render_template("notificacoes.html", notificacoes=lista)
 
     @app.post("/notificacoes/ler")
     @login_required
     def notificacoes_ler():
-        Notificacao.query.filter_by(usuario_id=g.usuario.id, lida=False).update(
-            {"lida": True})
-        db.session.commit()
+        db["notificacoes"].update_many(
+            {"usuario_id": g.usuario.id, "lida": False}, {"$set": {"lida": True}})
         return redirect(url_for("notificacoes"))
 
 
@@ -535,7 +558,7 @@ GESTAO = {
         "campos": (("nome_servico", "Nome", _texto), ("descricao", "Descrição", _texto),
                    ("preco_base", "Preço base (R$)", _preco),
                    ("duracao_minutos", "Duração (min)", _minutos)),
-        "em_uso": lambda r: AgendamentoServico.query.filter_by(servico_id=r.id).count(),
+        "em_uso": lambda r: Agendamento.contar({"itens.servico_id": r.id}),
     },
     "bairros": {
         "titulo": "Bairros de Cobertura", "singular": "bairro", "modelo": BairroCobertura,
@@ -546,13 +569,13 @@ GESTAO = {
         "titulo": "Unidades Móveis", "singular": "unidade móvel", "modelo": UnidadeMovel,
         "campos": (("modelo", "Modelo", _texto), ("placa", "Placa", _texto),
                    ("profissional_responsavel", "Profissional responsável", _texto)),
-        "em_uso": lambda r: Agendamento.query.filter_by(unidade_movel_id=r.id).count(),
+        "em_uso": lambda r: Agendamento.contar({"unidade_movel_id": r.id}),
     },
     "postos": {
         "titulo": "Postos Fixos", "singular": "posto fixo", "modelo": PostoFixo,
         "campos": (("identificacao_mesa", "Identificação da baia/mesa", _texto),
                    ("responsavel_setor", "Responsável pelo setor", _texto)),
-        "em_uso": lambda r: Agendamento.query.filter_by(posto_fixo_id=r.id).count(),
+        "em_uso": lambda r: Agendamento.contar({"posto_fixo_id": r.id}),
     },
 }
 
@@ -564,7 +587,7 @@ def _gestao_config(recurso: str) -> dict:
 
 
 def _gestao_registro(config: dict, registro_id: int):
-    registro = db.session.get(config["modelo"], registro_id)
+    registro = config["modelo"].buscar(registro_id)
     if registro is None:
         abort(404)
     return registro
@@ -576,7 +599,7 @@ def _gestao_ler_formulario(recurso: str, config: dict, atual=None) -> dict:
                for nome, _rotulo, validar in config["campos"]}
     if recurso == "bairros":
         existente = buscar_bairro(valores["nome_bairro"])
-        if existente is not None and existente is not atual:
+        if existente is not None and (atual is None or existente.id != atual.id):
             raise ValueError(f"o bairro {existente.nome_bairro} já existe")
     return valores
 
@@ -595,8 +618,8 @@ def _registrar_rotas_gestao(app: Flask) -> None:
         modelo = config["modelo"]
         return render_template(
             "gestao.html", aba=aba, abas=GESTAO, config=config,
-            registros=modelo.query.order_by(modelo.id).all(),
-            tem_ativo=hasattr(modelo, "ativo"),
+            registros=modelo.listar(),
+            tem_ativo="ativo" in modelo.campos,
         )
 
     @app.post("/gestao/<recurso>/novo")
@@ -608,8 +631,7 @@ def _registrar_rotas_gestao(app: Flask) -> None:
         except ValueError as erro:
             flash(f"Não foi possível cadastrar: {erro}.", "erro")
             return voltar(recurso)
-        db.session.add(config["modelo"](**valores))
-        db.session.commit()
+        config["modelo"](**valores).salvar()
         flash(f"Novo {config['singular']} cadastrado.", "sucesso")
         return voltar(recurso)
 
@@ -625,7 +647,7 @@ def _registrar_rotas_gestao(app: Flask) -> None:
             return voltar(recurso)
         for campo, valor in valores.items():
             setattr(registro, campo, valor)
-        db.session.commit()
+        registro.salvar()
         flash("Alterações salvas.", "sucesso")
         return voltar(recurso)
 
@@ -633,11 +655,11 @@ def _registrar_rotas_gestao(app: Flask) -> None:
     @prestador_required
     def gestao_alternar(recurso, registro_id):
         config = _gestao_config(recurso)
-        if not hasattr(config["modelo"], "ativo"):
+        if "ativo" not in config["modelo"].campos:
             abort(404)
         registro = _gestao_registro(config, registro_id)
         registro.ativo = not registro.ativo
-        db.session.commit()
+        registro.salvar()
         estado = "ativado" if registro.ativo else "desativado"
         flash(f"{config['singular'].capitalize()} {estado}.", "sucesso")
         return voltar(recurso)
@@ -648,12 +670,11 @@ def _registrar_rotas_gestao(app: Flask) -> None:
         config = _gestao_config(recurso)
         registro = _gestao_registro(config, registro_id)
         if config["em_uso"](registro):
-            dica = " Desative-o em vez de excluir." if hasattr(registro, "ativo") else ""
+            dica = " Desative-o em vez de excluir." if "ativo" in registro.campos else ""
             flash(f"Este {config['singular']} já foi usado em agendamentos e não pode "
                   f"ser excluído.{dica}", "erro")
             return voltar(recurso)
-        db.session.delete(registro)
-        db.session.commit()
+        registro.excluir()
         flash(f"{config['singular'].capitalize()} excluído.", "info")
         return voltar(recurso)
 

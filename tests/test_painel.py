@@ -7,7 +7,7 @@ import pytest
 from conftest import login
 from models import (
     CONCLUIDO, CONFIRMADO, PENDENTE, TIPO_LOJA, TIPO_MOVEL, Agendamento,
-    AgendamentoServico, Notificacao, db,
+    ItemAgendamento, Notificacao,
 )
 
 HOJE = date.today()
@@ -39,10 +39,9 @@ def _direto(dados, tipo=TIPO_MOVEL, hora=10, status=PENDENTE, dia=HOJE):
             ag.unidade_movel_id = dados.van
         else:
             ag.posto_fixo_id = dados.baia1
-    ag.itens.append(AgendamentoServico(servico_id=dados.banho, preco_aplicado=75.0))
-    ag.itens.append(AgendamentoServico(servico_id=dados.unhas, preco_aplicado=30.0))
-    db.session.add(ag)
-    db.session.commit()
+    ag.itens.append(ItemAgendamento(servico_id=dados.banho, preco_aplicado=75.0))
+    ag.itens.append(ItemAgendamento(servico_id=dados.unhas, preco_aplicado=30.0))
+    ag.salvar()
     return ag
 
 
@@ -148,10 +147,10 @@ def test_fluxo_completo_por_post(client, dados):
     login(client, "admin@petmovel.com")
     for acao in ("confirmar", "iniciar_deslocamento", "iniciar_atendimento", "concluir"):
         assert _acao(client, ag, acao).status_code == 302
-    db.session.refresh(ag)
+    ag.recarregar()
     assert ag.status == CONCLUIDO
     assert ag.unidade_movel_id == dados.van
-    assert Notificacao.query.filter_by(usuario_id=dados.cliente).count() == 4
+    assert Notificacao.contar(dict(usuario_id=dados.cliente)) == 4
 
 
 @pytest.mark.parametrize("acao", ["concluir", "iniciar_atendimento", "cancelar", "xyz"])
@@ -161,7 +160,7 @@ def test_transicao_forjada_nao_altera(client, dados, acao):
     resposta = client.post(f"/agendamentos/{ag.id}/acao", data={"acao": acao},
                            follow_redirects=True)
     assert "não permitida" in _avisos(resposta)
-    db.session.refresh(ag)
+    ag.recarregar()
     assert ag.status == PENDENTE
 
 
@@ -172,7 +171,7 @@ def test_confirmacao_sem_recurso_avisa(client, dados):
     resposta = client.post(f"/agendamentos/{pendente.id}/acao", data={"acao": "confirmar"},
                            follow_redirects=True)
     assert "unidade móvel livre" in _avisos(resposta)
-    db.session.refresh(pendente)
+    pendente.recarregar()
     assert pendente.status == PENDENTE
 
 

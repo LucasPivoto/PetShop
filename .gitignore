@@ -1,4 +1,5 @@
-petshop.db
+# Configuração local com a string de conexão do MongoDB (não versionar)
+.env
 __pycache__/
 *.pyc
 .pytest_cache/

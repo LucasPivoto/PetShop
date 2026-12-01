@@ -8,8 +8,8 @@ from datetime import date, datetime, time, timedelta
 import pytest
 
 from app import create_app, destino_seguro
-from conftest import AGORA, login
-from models import TIPO_MOVEL, Agendamento, Servico, Usuario, db
+from conftest import config_de_teste, AGORA, login
+from models import TIPO_MOVEL, Agendamento, Servico, Usuario
 from services import RegraNegocioError, criar_agendamento
 
 ENORME = "99999999999999999999999"
@@ -83,7 +83,7 @@ def test_agendar_com_id_gigante_e_erro_de_formulario(client, dados, kw, trecho):
     resposta = client.post("/agendar", data=_form(dados, **kw))
     assert resposta.status_code == 400
     assert trecho in _avisos(resposta)
-    assert Agendamento.query.count() == 0
+    assert Agendamento.contar() == 0
 
 
 @pytest.mark.parametrize("duracao", [ENORME, "1441"])
@@ -94,7 +94,7 @@ def test_gestao_recusa_duracao_absurda(client, dados, duracao):
         "duracao_minutos": duracao})
     assert resposta.status_code == 200
     assert "duração" in _avisos(resposta)
-    assert Servico.query.count() == 2
+    assert Servico.contar() == 2
 
 
 @pytest.mark.parametrize("preco", ["0,004", "0.001", "1e400", "1000000"])
@@ -104,7 +104,7 @@ def test_gestao_recusa_preco_que_vira_zero_ou_absurdo(client, dados, preco):
         "nome_servico": "Spa", "descricao": "Dia de spa", "preco_base": preco,
         "duracao_minutos": "30"})
     assert "preço" in _avisos(resposta)
-    assert Servico.query.count() == 2
+    assert Servico.contar() == 2
 
 
 # --- Datas extremas --------------------------------------------------------
@@ -124,16 +124,16 @@ def test_api_horarios_com_data_extrema_nao_quebra(client, dados, data):
 
 
 def test_nao_agenda_com_mais_de_um_ano_de_antecedencia(app, dados):
-    cliente = db.session.get(Usuario, dados.cliente)
+    cliente = Usuario.buscar(dados.cliente)
     longe = datetime.combine(AGORA.date() + timedelta(days=366), time(10, 0))
     with pytest.raises(RegraNegocioError, match="antecedência"):
         criar_agendamento(cliente, dados.thor, [dados.banho], TIPO_MOVEL, longe, "PIX",
                           bairro="BPS", endereco="Rua A, 10", agora=AGORA)
-    assert Agendamento.query.count() == 0
+    assert Agendamento.contar() == 0
 
 
 def test_agenda_dentro_de_um_ano(app, dados):
-    cliente = db.session.get(Usuario, dados.cliente)
+    cliente = Usuario.buscar(dados.cliente)
     limite = datetime.combine(AGORA.date() + timedelta(days=365), time(10, 0))
     ag = criar_agendamento(cliente, dados.thor, [dados.banho], TIPO_MOVEL, limite, "PIX",
                            bairro="BPS", endereco="Rua A, 10", agora=AGORA)
@@ -145,7 +145,7 @@ def test_agendar_no_ano_9999_e_erro_de_formulario(client, dados):
     resposta = client.post("/agendar", data=_form(dados, data="9999-12-31"))
     assert resposta.status_code == 400
     assert "antecedência" in _avisos(resposta)
-    assert Agendamento.query.count() == 0
+    assert Agendamento.contar() == 0
 
 
 def test_tela_de_agendar_limita_a_data_no_navegador(client, dados):
@@ -158,10 +158,7 @@ def test_tela_de_agendar_limita_a_data_no_navegador(client, dados):
 
 @pytest.mark.parametrize("token", ["é", "ção" * 10, "☃"])
 def test_token_csrf_nao_ascii_e_400(tmp_path, token):
-    aplicacao = create_app({
-        "TESTING": True, "SEED_ON_START": False,
-        "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path}/csrf.db",
-    })
+    aplicacao = create_app(config_de_teste(CSRF_ENABLED=True))
     cliente_http = aplicacao.test_client()
     cliente_http.get("/login")  # cria o token na sessão
     resposta = cliente_http.post("/login", data={
