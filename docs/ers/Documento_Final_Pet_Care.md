@@ -256,7 +256,7 @@ PetShop/                         https://github.com/LucasPivoto/PetShop
 ├── seed.py                      dados de Itajubá-MG; automático ou "python seed.py --resetar"
 ├── static/app.js                agendamento reativo (JavaScript nativo)
 ├── templates/                   13 telas Jinja2 (View)
-├── tests/                       12 módulos pytest + conftest.py (356 testes)
+├── tests/                       12 módulos pytest + conftest.py (360 testes)
 │   └── e2e/roteiro_sistema.js   roteiro CT00–CT12 no navegador (Playwright)
 └── docs/                        desenho, plano e imagens desta documentação (docs/img)
 ```
@@ -296,7 +296,7 @@ As telas abaixo foram capturadas durante a execução do roteiro de testes da Se
 
 | Nível | Ferramenta | O que cobre | Resultado |
 | :--- | :--- | :--- | :--- |
-| Unidade e integração | pytest (12 módulos) | Preço por porte e igualdade tela × servidor; disponibilidade; a matriz completa de status × ação da máquina de estados; permissões; *seed*; coleções e índices; BCrypt; rotas HTTP; entradas hostis (ids gigantes, datas extremas, CSRF, *open redirect*). Cada teste usa um banco próprio, apagado ao final. | **356 de 356 aprovados**, tanto em memória (mongomock) quanto contra um servidor **MongoDB 7.0** real. |
+| Unidade e integração | pytest (12 módulos) | Preço por porte e igualdade tela × servidor; disponibilidade; a matriz completa de status × ação da máquina de estados; permissões; *seed*; coleções e índices; BCrypt; rotas HTTP; entradas hostis (ids gigantes, datas extremas, CSRF, *open redirect*). Cada teste usa um banco próprio, apagado ao final. | **360 de 360 aprovados**, tanto em memória (mongomock) quanto contra um servidor **MongoDB 7.0** real. |
 | Sistema (ponta a ponta) | Playwright + Chromium | Roteiro CT00–CT12 executado pelo navegador como um usuário real, com a aplicação conectada ao MongoDB. | **44 de 44 verificações aprovadas**, sem erros de JavaScript e sem respostas HTTP 500. |
 | Persistência | Consulta direta ao banco | Coleções, documentos, itens embutidos e *hash* BCrypt gravados; dados preservados após reiniciar o servidor. | Aprovado (Figura 18). |
 
