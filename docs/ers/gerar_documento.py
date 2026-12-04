@@ -77,7 +77,7 @@ hr { border: none; border-top: 1px solid #d4e3e0; margin: 8pt 0; }
 
 CABECALHO = """<div style="font-family:Inter,Arial,sans-serif;font-size:7pt;color:#55706c;width:100%;
  padding:0 15mm;display:flex;justify-content:space-between;"><span style="font-weight:700;color:#0e3b37">
- UNIFEI · ECOT11A</span><span>Pet Care — Especificação de Requisitos de Software · v2.0.0</span></div>"""
+ UNIFEI · ECOT11A</span><span>Pet Care — Especificação de Requisitos de Software · v2.1.0</span></div>"""
 RODAPE = """<div style="font-family:Inter,Arial,sans-serif;font-size:7pt;color:#55706c;width:100%;
  padding:0 15mm;display:flex;justify-content:space-between;"><span>Laboratório de Engenharia de Software I —
  Entrega final (Aulas 7 e 8)</span><span>Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div>"""
@@ -130,7 +130,7 @@ def converter(texto: str) -> str:
         meio = markdown.markdown(partes[1], extensions=["tables"])
         titulo, _, tabela = meio.partition("<table>")
         capa = (f'<section class="capa"><div><div class="faixa"></div>{inst}</div>'
-                f'<div class="titulo">{titulo}<div class="selo">VERSÃO FINAL CONSOLIDADA · 2.0.0</div></div>'
+                f'<div class="titulo">{titulo}<div class="selo">VERSÃO FINAL DE ENTREGA · 2.1.0</div></div>'
                 f'<div><table>{tabela}</div></section>')
         texto = texto.replace(m.group(0), "")
 

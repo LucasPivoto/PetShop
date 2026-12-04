@@ -1,4 +1,4 @@
-# Documento final (ERS v2.0.0)
+# Documento final (ERS v2.1.0)
 
 - `Documento_Final_Pet_Care.md` — fonte da Especificação de Requisitos de Software.
   As figuras ficam em `docs/img` e são referenciadas pelo endereço do GitHub.

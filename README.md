@@ -2,7 +2,7 @@
 
 **Autor:** Lucas Pires Pivoto — **Matrícula:** 2024014435
 **Disciplina:** ECOT11A – Laboratório de Engenharia de Software I (UNIFEI) — Prof. Edvard
-**Entrega final:** MVP testável e documentação (versão 2.0.0, Aulas 7 e 8)
+**Entrega final:** MVP testável e documentação (versão 2.1.0, Aulas 7 e 8)
 **Repositório:** https://github.com/LucasPivoto/PetShop
 
 ---

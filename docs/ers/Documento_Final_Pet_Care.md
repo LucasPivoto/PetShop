@@ -12,10 +12,10 @@
 | :--- | :--- |
 | **Docente** | Prof. Dr. Edvard Martins de Oliveira |
 | **Discente / Autor** | Lucas Pires Pivoto — Matrícula 2024014435 |
-| **Data de emissão** | 01 de dezembro de 2026 |
-| **Versão** | **2.0.0** — Versão Final Consolidada (Aulas 7 e 8) |
+| **Data de emissão** | 04 de dezembro de 2026 |
+| **Versão** | **2.1.0** — Versão Final de Entrega (Aulas 7 e 8) |
 | **Repositório** | https://github.com/LucasPivoto/PetShop |
-| **Status** | MVP concluído, testado e documentado; dados em MongoDB Atlas |
+| **Status** | MVP concluído e testado (CT01–CT13); dados no MongoDB Atlas |
 
 ---
 <!-- /capa -->
@@ -28,7 +28,9 @@
 
 ## 1. Prefácio
 
-**Objetivo.** Este documento é a Especificação de Requisitos de Software (ERS) do **Pet Care**, plataforma web de agendamento e gestão do pet shop **PetMóvel Itajubá**, que atende em loja física e em domicílio, por meio de uma unidade móvel (van). Segue a estrutura de Sommerville (Cap. 4) e as boas práticas da ISO/IEC/IEEE 29148. A versão 2.0.0 consolida a especificação com o MVP efetivamente entregue: persistência em **MongoDB Atlas**, testes executados e telas reais.
+**Objetivo.** Este documento é a Especificação de Requisitos de Software (ERS) do **Pet Care**, plataforma web de agendamento e gestão do pet shop **PetMóvel Itajubá**, que atende em loja física e em domicílio, por meio de uma unidade móvel (van). Segue a estrutura de Sommerville (Cap. 4) e as boas práticas da ISO/IEC/IEEE 29148. As versões 2.x consolidam a especificação com o MVP efetivamente entregue: persistência em **MongoDB Atlas**, testes executados (inclusive a conexão com o Atlas no computador do autor) e telas reais.
+
+**Autor.** Lucas Pires Pivoto (matrícula 2024014435), responsável pelos requisitos, pela modelagem, pelo código e pelos testes, na disciplina ECOT11A – Laboratório de Engenharia de Software I, sob orientação do Prof. Dr. Edvard Martins de Oliveira.
 
 **Público-alvo.** Avaliadores acadêmicos, que verificam o rigor metodológico e a coerência entre requisitos, modelos e código. Desenvolvedores, que usam o documento como especificação executável. Testadores, que partem dos critérios de aceitação. Gestores do pet shop, que validam as regras de negócio.
 
@@ -41,7 +43,8 @@
 | 0.3.0 | 14/04/2026 | Arquitetura MVC, Kanban, tecnologias e matriz de testes preliminar. | Lucas P. Pivoto |
 | 1.0.0 | 30/10/2026 | Entrega 1: especificação consolidada. | Lucas P. Pivoto |
 | 1.1.0 | 16/11/2026 | Aula 6: MVP funcional em Flask/SQLite e telas implementadas. | Lucas P. Pivoto |
-| **2.0.0** | **01/12/2026** | **Versão final (Aulas 7 e 8):** migração para **MongoDB Atlas**; senhas em BCrypt; e-mail duplicado com HTTP 409; RF07 redefinido como central de notificações; máquina de estados e classes atualizadas; testes executados (CT01–CT13); documento condensado. | Lucas P. Pivoto |
+| 2.0.0 | 01/12/2026 | Aula 7: migração para MongoDB Atlas; senhas em BCrypt; e-mail duplicado com HTTP 409; RF07 redefinido como central de notificações; máquina de estados e classes atualizadas; testes CT01–CT12; documento condensado. | Lucas P. Pivoto |
+| **2.1.0** | **04/12/2026** | **Entrega final (Aula 8):** CT13 executado no MongoDB Atlas, com prints (Figuras 19–22); três defeitos da revisão final corrigidos (Tabela 9); 360 testes; banco de demonstração no `.env.example`; README testado do zero; Kanban atualizado; atendimento ao roteiro (Tabela 10). | Lucas P. Pivoto |
 
 ## 2. Introdução
 
@@ -133,8 +136,8 @@ Ficam **fora**:
 | **RNF01** | Desempenho | Resposta do servidor inferior a 2,0 s (p95) nas rotas principais. | Medido em ambiente local com MongoDB 7: p95 de 5 ms (home), 13 ms (painel) e 5 ms (`/api/horarios`). Com o Atlas, soma-se a latência de rede de cada consulta. Teste de carga com 50 usuários previsto para a fase de produção. |
 | **RNF02** | Segurança | Senhas com BCrypt, custo de no mínimo 10; token CSRF em todo POST; redirecionamento só para caminhos locais. | Atendido: BCrypt com custo 12 (`$2b$12$…`), verificado nos testes e no banco (Fig. 18). |
 | **RNF03** | Usabilidade | Layout responsivo de 360 a 1920 px, sem perda de função. | Atendido: navegador em 390 px e 1280 px, sem rolagem horizontal (CT12). |
-| **RNF04** | Confiabilidade | Dados em serviço gerenciado e acessível de qualquer máquina. | Atlas com acesso liberado para qualquer IP (0.0.0.0/0); o *tier* gratuito M0 não tem SLA, e a meta de 99% vale para a produção (Seção 11). |
-| **RNF05** | Portabilidade | Execução local só com Python 3.10+: `pip install -r requirements.txt` e `python app.py`. | Atendido: testado em Python 3.10 e 3.13; troca automática de porta quando a 5000 está bloqueada (Windows). |
+| **RNF04** | Confiabilidade | Dados em serviço gerenciado e acessível de qualquer máquina. | Atendido (CT13): *cluster* M0 `petcareApp` (AWS, MongoDB 8.0) acessível de qualquer IP (0.0.0.0/0), com os dados confirmados no Atlas (Figuras 19–22). O M0 não tem SLA; a meta de 99% vale para a produção (Seção 11). |
+| **RNF05** | Portabilidade | Execução local só com Python 3.10+: `pip install -r requirements.txt` e `python app.py`. | Atendido: testado em Python 3.10 e 3.13, no Linux e no Windows do autor (CT13); troca automática de porta quando a 5000 está bloqueada. |
 
 ## 6. Modelos do Sistema (UML)
 
@@ -207,7 +210,7 @@ O sistema segue o padrão **MVC em três camadas**, numa aplicação Flask com r
   - as rotas públicas, do cliente, do painel e da gestão.
 - **Model.** O `models.py` encapsula o driver **PyMongo**: entidades, conversão objeto–documento, ids sequenciais e índices. A string `MONGODB_URI` aponta para o *cluster* Atlas; sem ela, o sistema usa um MongoDB em memória (`mongomock`), o que permite executar o projeto mesmo sem rede.
 
-**Por que MongoDB Atlas.** É um banco gerenciado e gratuito (M0), acessível pelo avaliador de qualquer máquina sem instalar servidor. O modelo de documentos expressa naturalmente o agendamento com seus itens embutidos. A troca para Atlas também cumpre o item “integração com serviços de terceiros” do nível avançado do roteiro. O custo dessa escolha é que a integridade referencial fica a cargo da aplicação, e a contagem de conflito não é transacional: uma corrida entre dois pedidos simultâneos é improvável no MVP e está tratada na Seção 11.
+**Por que MongoDB Atlas.** É um banco gerenciado e gratuito (M0), acessível pelo avaliador de qualquer máquina sem instalar servidor. O modelo de documentos expressa naturalmente o agendamento com seus itens embutidos. A troca para Atlas também cumpre o item “integração com serviços de terceiros” do nível avançado do roteiro. O sistema acessa o Atlas com um usuário de banco que tem apenas o papel `readWrite` no banco `petcare`, sem permissões administrativas no *cluster*. O custo dessa escolha é que a integridade referencial fica a cargo da aplicação, e a contagem de conflito não é transacional: uma corrida entre dois pedidos simultâneos é improvável no MVP e está tratada na Seção 11.
 
 ## 8. Planejamento do Desenvolvimento
 
@@ -221,9 +224,9 @@ O projeto adotou **Scrumban**: iterações quinzenais (Scrum) com fluxo visual K
 | 2 | Loja física e painel | Agendamento presencial sem conflito, painel do prestador. | Concluída |
 | 3 | Domicílio | Cobertura por bairro, máquina de estados, alocação de van. | Concluída |
 | 4 | Comunicação e testes | Central de notificações, histórico, suíte pytest, README. | Concluída |
-| 5 (Aulas 7–8) | Nuvem e entrega final | Migração para MongoDB Atlas, BCrypt, roteiro de sistema no navegador, README v2, este documento. | Concluída |
+| 5 (Aulas 7–8) | Nuvem e entrega final | Migração para MongoDB Atlas, BCrypt, roteiro de sistema no navegador, revisão final com correções, CT13 no Atlas, README v2, este documento. | Concluída |
 
-![Figura 7 — Quadro Kanban ao final da Sprint 5|100](https://raw.githubusercontent.com/LucasPivoto/PetShop/main/docs/img/kanban_sprint5.png)
+![Figura 7 — Quadro Kanban ao final da Sprint 5|88](https://raw.githubusercontent.com/LucasPivoto/PetShop/main/docs/img/kanban_sprint5.png)
 
 ## 9. Projeto de Implementação
 
@@ -269,6 +272,8 @@ PetShop/                         https://github.com/LucasPivoto/PetShop
 
 Credenciais (senha `123456`): `admin@petmovel.com` (prestador), `cliente@teste.com` e `maria@teste.com` (clientes).
 
+**Banco de demonstração.** A string do `.env.example` é pública de propósito, para que o avaliador rode o sistema sem criar conta no Atlas. Ela usa o usuário `petcare_app`, que só lê e grava o banco `petcare`. Se os dados forem alterados por terceiros, `python seed.py --resetar` recria o conjunto de demonstração.
+
 ### 9.3 Telas do MVP em funcionamento
 
 As telas abaixo foram capturadas durante a execução do roteiro de testes da Seção 10, com o sistema persistindo os dados num servidor MongoDB 7.
@@ -297,12 +302,13 @@ As telas abaixo foram capturadas durante a execução do roteiro de testes da Se
 | Nível | Ferramenta | O que cobre | Resultado |
 | :--- | :--- | :--- | :--- |
 | Unidade e integração | pytest (12 módulos) | Preço por porte e igualdade tela × servidor; disponibilidade; a matriz completa de status × ação da máquina de estados; permissões; *seed*; coleções e índices; BCrypt; rotas HTTP; entradas hostis (ids gigantes, datas extremas, CSRF, *open redirect*). Cada teste usa um banco próprio, apagado ao final. | **360 de 360 aprovados**, tanto em memória (mongomock) quanto contra um servidor **MongoDB 7.0** real. |
-| Sistema (ponta a ponta) | Playwright + Chromium | Roteiro CT00–CT12 executado pelo navegador como um usuário real, com a aplicação conectada ao MongoDB. | **44 de 44 verificações aprovadas**, sem erros de JavaScript e sem respostas HTTP 500. |
+| Sistema (ponta a ponta) | Playwright + Chromium | Roteiro CT00–CT12 executado pelo navegador como um usuário real, com a aplicação conectada ao MongoDB. | **44 de 44 verificações aprovadas** em 01/12 e de novo em 04/12/2026, sem erros de JavaScript e sem respostas HTTP 500. |
+| Integração com a nuvem | Execução manual no Windows do autor + MongoDB Atlas | Conexão pela string do `.env.example`, *seed* no Atlas, login, agendamento e confirmação gravados no *cluster* M0. | Aprovado: CT13 (Figuras 19–22). |
 | Persistência | Consulta direta ao banco | Coleções, documentos, itens embutidos e *hash* BCrypt gravados; dados preservados após reiniciar o servidor. | Aprovado (Figura 18). |
 
 ### 10.2 Matriz de casos de teste
 
-**Tabela 8 — Casos de teste de sistema** (executados em 01/12/2026)
+**Tabela 8 — Casos de teste de sistema** (CT01–CT12 executados em 01/12/2026 e repetidos em 04/12/2026; CT13 em 04/12/2026)
 
 | ID | Cenário (requisitos) | Procedimento | Resultado obtido | Status |
 | :---: | :--- | :--- | :--- | :---: |
@@ -318,9 +324,31 @@ As telas abaixo foram capturadas durante a execução do roteiro de testes da Se
 | **CT10** | Persistência no MongoDB (RNF04) | Reiniciar o servidor e consultar o banco. | Seed não reexecutado; 6 agendamentos, 11 notificações e itens embutidos preservados (Figura 18). | Executado e aprovado |
 | **CT11** | Gestão de cobertura (RF09) | Ativar Cruzeiro na Gestão e abrir a home. | Cruzeiro passa a ser listado e aceito; desativado de novo ao final. | Executado e aprovado |
 | **CT12** | Responsividade (RNF03) | Home, login e painel em 390 px. | Nenhuma rolagem horizontal; menu recolhível funcional. | Executado e aprovado |
-| **CT13** | Conexão com o MongoDB Atlas (RNF04, RNF05) | `python app.py` com a `MONGODB_URI` do *cluster* Atlas num computador comum. | A executar no computador do autor com o *cluster* criado: o terminal deve exibir “Conectado ao MongoDB (banco 'petcare')” e o *seed* criar os dados no Atlas. | Pendente |
+| **CT13** | Conexão com o MongoDB Atlas (RNF04, RNF05) | No Windows do autor: copiar `.env.example` para `.env` e rodar `python app.py`; entrar como cliente e como prestador; criar um agendamento na loja e confirmá-lo; consultar o *cluster* no Atlas. | Terminal exibiu “Conectado ao MongoDB (banco 'petcare')” (Fig. 20); na primeira execução, o *seed* criou os dados no *cluster* vazio, e o banco `petcare` tem as 9 coleções (Fig. 21). O agendamento #5 (loja) nasceu Pendente e, confirmado pelo prestador, foi gravado como Confirmado com a Baia 01; o #4 (domicílio) recebeu a van (Fig. 22). | Executado e aprovado |
 
-![Figura 18 — Dados gravados no MongoDB após o roteiro de testes (coleções, agendamento com itens embutidos e hash BCrypt)|74](https://raw.githubusercontent.com/LucasPivoto/PetShop/main/docs/img/fig17_mongodb.png)
+![Figura 18 — Dados gravados no MongoDB após o roteiro de testes (coleções, agendamento com itens embutidos e hash BCrypt)|58](https://raw.githubusercontent.com/LucasPivoto/PetShop/main/docs/img/fig17_mongodb.png)
+
+**Evidências do CT13 no MongoDB Atlas.** As Figuras 19 a 22 foram capturadas no computador do autor em 04/12/2026.
+
+![Figura 19 — Cluster M0 petcareApp ativo no MongoDB Atlas (AWS, MongoDB 8.0)|84](https://raw.githubusercontent.com/LucasPivoto/PetShop/main/docs/img/fig18_atlas_cluster.png)
+
+![Figura 20 — Terminal no Windows: .env copiado do .env.example e sistema conectado ao banco petcare no Atlas|80](https://raw.githubusercontent.com/LucasPivoto/PetShop/main/docs/img/fig19_atlas_terminal.png)
+
+![Figura 21 — Coleções do banco petcare no Atlas, com os documentos do seed e dos testes|86](https://raw.githubusercontent.com/LucasPivoto/PetShop/main/docs/img/fig20_atlas_colecoes.png)
+
+![Figura 22 — Agendamentos confirmados no Atlas: van alocada ao #4 e Baia 01 ao #5 (o Atlas exibe o horário local com o sufixo UTC)|62](https://raw.githubusercontent.com/LucasPivoto/PetShop/main/docs/img/fig21_atlas_agendamentos.png)
+
+### 10.3 Defeitos encontrados e corrigidos na revisão final
+
+A revisão completa do código e os testes contra um MongoDB com autenticação revelaram três defeitos, corrigidos antes da entrega. Cada correção ganhou um teste de regressão (de 356 para 360 testes).
+
+**Tabela 9 — Defeitos da revisão final**
+
+| ID | Defeito | Impacto | Correção e verificação |
+| :---: | :--- | :--- | :--- |
+| **D1** | `python seed.py --resetar` usava `dropDatabase`, ação que o papel `readWrite` do usuário do Atlas não concede. | Recriar os dados de demonstração falhava no Atlas. | As coleções passaram a ser apagadas uma a uma (`dropCollection`). Num MongoDB 7.0 com usuário só `readWrite`, a versão antiga falhou com “not authorized” e a corrigida recriou os dados. |
+| **D2** | `MONGODB_URI` com marcadores do modelo (`<senha>`, `<cluster>`) ou com senha contendo `@` ou `:` sem codificação gerava um *traceback* do driver. | O usuário não sabia o que corrigir no `.env`. | O sistema agora para com uma mensagem que diz o que trocar. Dois testes de regressão. |
+| **D3** | Renomear um bairro na Gestão impedia confirmar os agendamentos pendentes daquele bairro. | Confirmação recusada como “fora da área de cobertura”. | Os agendamentos em andamento passam a usar o novo nome; o histórico guarda o nome da época. Teste de regressão. |
 
 ## 11. Evolução do Sistema
 
@@ -344,8 +372,23 @@ As telas abaixo foram capturadas durante a execução do roteiro de testes da Se
 - RU04 → RF07, RF08 → Fig. 14–15 → CT04
 - RU05, RU06 → RF06, RF10 → Fig. 13 → CT04
 - RU07 → RF09 → Fig. 16 → CT11
+- RNF04, RNF05 → Fig. 19–22 → CT13
 
-**12.2 Referências.**
+**12.2 Atendimento ao roteiro do projeto.**
+
+**Tabela 10 — Onde cada item do roteiro é atendido**
+
+| Item do roteiro | Onde está atendido |
+| :--- | :--- |
+| Entrega 1: Documento de Software nas 12 seções de Sommerville (Cap. 4) | Seções 1 a 12 deste documento |
+| Diagramas UML obrigatórios: casos de uso, classes, sequência e máquina de estados | Figuras 2, 5, 3 e 4 (contexto e arquitetura nas Figuras 1 e 6) |
+| Quadro Kanban | Figura 7 e histórico de *commits* do repositório |
+| Entrega 2: repositório com README (autor, descrição e passo a passo de execução) | https://github.com/LucasPivoto/PetShop (README, seções 1 a 5) |
+| Nível básico: cadastro e login, interface do fluxo central, funcionalidade primária | RF02 e RF04; Figuras 9 e 11; CT01, CT02 e CT06 |
+| Nível intermediário: edição de perfil, persistência de dados, CRUD das entidades | RF02, RF03 e RF09; MongoDB Atlas; CT07, CT10, CT11 e CT13 |
+| Nível avançado: regras automatizadas, integração com terceiros, *dashboard* e notificações | Preço por porte, cobertura e conflito (RF01, RF05, RF10); MongoDB Atlas (CT13); painel e notificações (RF06, RF07; Figuras 13 e 15) |
+
+**12.3 Referências.**
 
 - SOMMERVILLE, I. *Engenharia de Software*. 10. ed. Pearson, 2019 (Cap. 4 e 6).
 - PRESSMAN, R.; MAXIM, B. *Engenharia de Software*. 8. ed. AMGH, 2016.
@@ -354,7 +397,7 @@ As telas abaixo foram capturadas durante a execução do roteiro de testes da Se
 - MONGODB INC. *PyMongo Documentation*. https://pymongo.readthedocs.io.
 - PALLETS PROJECTS. *Flask Documentation 3.1*. https://flask.palletsprojects.com.
 
-**12.3 Normas.**
+**12.4 Normas.**
 
 - ISO/IEC/IEEE 29148:2018 (engenharia de requisitos)
 - ISO/IEC 25010:2011 (qualidade de produto)
