@@ -25,7 +25,8 @@ ficam num banco **MongoDB Atlas** (nuvem).
 
 ## 2. Pré-requisitos
 
-- **Python 3.10 ou superior** (não é preciso Node.js nem etapa de build).
+- **Python 3.10 ou superior** (não há etapa de build; Node.js só é preciso para o
+  roteiro opcional de testes no navegador da seção 8).
 - **Internet**: o Tailwind CSS e a fonte vêm de CDN, e o banco fica no MongoDB Atlas.
 
 ## 3. Como executar
@@ -46,6 +47,10 @@ python -m venv .venv
 source .venv/bin/activate       # Linux / macOS
 ```
 
+> **PowerShell recusou a ativação** ("a execução de scripts foi desabilitada")? Libere
+> só para a janela atual e ative de novo:
+> `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`
+
 Instale as dependências:
 
 ```bash
@@ -54,28 +59,44 @@ python -m pip install -r requirements.txt
 
 ### 3.1 Conectar ao MongoDB Atlas
 
-A conexão é lida da variável `MONGODB_URI`, que o sistema carrega do arquivo `.env`
-na raiz do projeto. Copie o modelo e cole nele a string do seu cluster:
+Há dois jeitos de rodar:
 
-```bash
-copy .env.example .env          # Windows
-cp .env.example .env            # Linux / macOS
-```
+- **Só para experimentar, sem Atlas:** pule esta seção e **não crie o arquivo `.env`**.
+  O sistema usa um MongoDB **em memória**, cria os dados de demonstração e avisa no
+  terminal. Os dados se perdem ao encerrar.
+- **Com o banco na nuvem (MongoDB Atlas):** siga os passos abaixo uma única vez. Os
+  nomes dos menus podem variar um pouco conforme a versão do Atlas.
 
-- O `.env.example` traz só o **modelo** da string, com os marcadores `<usuario>`,
-  `<senha>` e `<cluster>`. Se o `.env` ainda tiver esses marcadores, o sistema para
-  ao iniciar e diz o que trocar.
-- **Cluster no Atlas:** crie um cluster gratuito (M0) em https://cloud.mongodb.com,
-  um usuário em *Database Access* (basta o papel `readWrite` no banco `petcare`) e
-  libere o acesso em *Network Access*. Em *Database → Connect → Drivers → Python*,
-  copie a string `mongodb+srv://...`, troque `<db_password>` pela senha e cole em
-  `MONGODB_URI` no `.env`.
-- Se a senha tiver caracteres como `@`, `:`, `/` ou `%`, eles precisam ser
-  codificados na string (por exemplo, `@` vira `%40`); senhas só com letras e números
-  dispensam isso.
+1. Em https://cloud.mongodb.com, crie um cluster gratuito **M0** (*Create*; sugestão:
+   AWS, região São Paulo).
+2. **Usuário do banco:** em *Security → Database & Network Access*, clique em
+   *Add New Database User*. Use senha e gere uma em *Autogenerate Secure Password*
+   (só letras e números); guarde-a. Em *Database User Privileges*, escolha
+   *Specific Privileges → Add Specific Privilege*, papel `readWrite`, banco `petcare`
+   (coleção em branco), e clique em *Add User*.
+3. **Rede:** na mesma página, em *IP Access List*, clique em *Add IP Address →
+   Allow Access from Anywhere* (`0.0.0.0/0`) e confirme.
+4. **String de conexão:** na visão geral do projeto, clique em *Connect* no cluster →
+   *Drivers* → *Python* e copie a string `mongodb+srv://...`.
+5. Na raiz do projeto, copie o modelo do `.env`:
 
-Sem `MONGODB_URI`, o sistema ainda funciona: usa um MongoDB **em memória** e avisa
-no terminal. Os dados, porém, se perdem ao encerrar.
+   ```bash
+   copy .env.example .env          # Windows
+   cp .env.example .env            # Linux / macOS
+   ```
+
+6. Abra o `.env` (no Windows: `notepad .env`) e **substitua a linha `MONGODB_URI=`
+   inteira** pela string copiada, com o usuário no lugar de `<db_username>` e a senha
+   no lugar de `<db_password>`, sem os sinais `<` e `>`. O arquivo fica assim:
+
+   ```
+   MONGODB_URI=mongodb+srv://petcare_app:SuaSenha123@seucluster.abcde.mongodb.net/?retryWrites=true&w=majority
+   MONGODB_DB=petcare
+   ```
+
+O `.env` fica fora do Git (está no `.gitignore`), então a senha não vai para o
+repositório. Se a senha tiver `@`, `:`, `/` ou `%`, esses caracteres precisam ser
+codificados na string (por exemplo, `@` vira `%40`).
 
 ### 3.2 Rodar
 
@@ -83,18 +104,26 @@ no terminal. Os dados, porém, se perdem ao encerrar.
 python app.py
 ```
 
-O terminal mostra `Conectado ao MongoDB` e o endereço a abrir — normalmente
-**http://127.0.0.1:5000**. Se o banco estiver vazio, o **seed automático** cria os
-dados de demonstração de Itajubá-MG.
+Com o Atlas, o terminal mostra `Conectado ao MongoDB (banco 'petcare')` e o endereço
+a abrir — normalmente **http://127.0.0.1:5000**. Na primeira execução, com o banco
+vazio, o **seed automático** cria os dados de demonstração de Itajubá-MG e o terminal
+mostra `Banco vazio: dados de demonstração criados`. No Atlas, em *Browse
+Collections*, aparece o banco `petcare` com as coleções da seção 7.
 
 > **Porta 5000 bloqueada?** No Windows ela costuma ser reservada pelo sistema (erro
 > "Foi feita uma tentativa de acesso a um soquete..."). O sistema detecta isso e sobe
 > na próxima porta livre (8000, 8080 ou 5050), mostrando no terminal qual endereço
 > abrir. Para escolher a porta: `$env:PORT = "8123"` (PowerShell) antes de rodar.
 
-> **Erro "Não foi possível conectar ao MongoDB"?** Confira a senha na string, se o seu
-> IP está liberado em *Network Access* e se o cluster não está pausado (clusters
-> gratuitos pausam após longos períodos sem uso; basta clicar em *Resume* no Atlas).
+> **Erro "ainda tem os marcadores do modelo"?** A linha `MONGODB_URI` do `.env` ainda
+> tem algum `<...>` (por exemplo, `<cluster>`): substitua a linha inteira pela string
+> do Atlas. Se o erro continuar, uma variável `MONGODB_URI` definida no próprio
+> terminal tem prioridade sobre o `.env`; no PowerShell, remova-a com
+> `Remove-Item env:MONGODB_URI`.
+
+> **Erro "Não foi possível conectar ao MongoDB"?** Confira o usuário e a senha na
+> string, se o acesso está liberado em *IP Access List* e se o cluster não está pausado
+> (clusters gratuitos pausam após longos períodos sem uso; basta clicar em *Resume*).
 
 ### 3.3 Recriar os dados de demonstração
 
@@ -226,12 +255,34 @@ defina `TEST_MONGODB_URI` (cada teste cria e apaga um banco `petcare_teste_*`, e
 usuário precisa poder criar bancos com esse nome: um MongoDB local serve; no Atlas, o
 usuário restrito ao banco `petcare` não serve).
 
-Roteiro de sistema no navegador (CT00–CT12, requer Node.js e Playwright), com o
-sistema rodando e dados recém-recriados:
+Roteiro de sistema no navegador (CT00–CT12). Requer Node.js 18 ou superior; instale o
+Playwright uma vez, na raiz do projeto:
+
+```bash
+npm install --no-save playwright
+```
+
+```bash
+npx playwright install chromium
+```
+
+Recrie os dados de demonstração, suba o sistema e, **em outro terminal**, rode o roteiro:
+
+```bash
+python seed.py --resetar
+```
+
+```bash
+python app.py
+```
 
 ```bash
 node tests/e2e/roteiro_sistema.js
 ```
+
+Se o sistema subir em outra porta, informe-a antes de rodar o roteiro (PowerShell:
+`$env:BASE_URL = "http://127.0.0.1:8000"`). O roteiro regrava os prints de
+`docs/img`; para não alterá-los, aponte `PRINTS_DIR` para outra pasta.
 
 ## 9. Fora de escopo e decisões de projeto
 

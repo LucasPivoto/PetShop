@@ -7,3 +7,6 @@ __pycache__/
 venv/
 instance/
 .superpowers/
+# Playwright do roteiro de navegador e seus resultados
+node_modules/
+tests/e2e/e2e_resultados.json

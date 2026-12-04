@@ -158,8 +158,8 @@ def _conectar_banco(app: Flask) -> None:
     if marcadores:
         raise RuntimeError(
             "A MONGODB_URI do arquivo .env ainda tem os marcadores do modelo "
-            f"({', '.join(marcadores)}). Cole a string copiada do Atlas (Database > "
-            "Connect > Drivers > Python) com o usuário e a senha do banco no lugar deles.")
+            f"({', '.join(marcadores)}). Substitua a linha inteira pela string do Atlas ("
+            "Connect > Drivers > Python), com o usuário e a senha do banco no lugar deles.")
     try:
         db.conectar(uri, app.config["MONGODB_DB"])
         if not db.em_memoria:
