@@ -658,9 +658,17 @@ def _registrar_rotas_gestao(app: Flask) -> None:
         except ValueError as erro:
             flash(f"Não foi possível salvar: {erro}.", "erro")
             return voltar(recurso)
+        nome_antigo = getattr(registro, "nome_bairro", None)
         for campo, valor in valores.items():
             setattr(registro, campo, valor)
         registro.salvar()
+        if recurso == "bairros" and registro.nome_bairro != nome_antigo:
+            # Os agendamentos guardam o nome do bairro; os que ainda estão em
+            # andamento passam a usar o novo, para continuarem confirmáveis.
+            # O histórico (Concluído/Cancelado) mantém o nome da época.
+            db["agendamentos"].update_many(
+                {"bairro_atendimento": nome_antigo, "status": {"$in": list(STATUS_ATIVOS)}},
+                {"$set": {"bairro_atendimento": registro.nome_bairro}})
         flash("Alterações salvas.", "sucesso")
         return voltar(recurso)
 

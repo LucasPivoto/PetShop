@@ -2,7 +2,7 @@
 
 **Autor:** Lucas Pires Pivoto — **Matrícula:** 2024014435
 **Disciplina:** ECOT11A – Laboratório de Engenharia de Software I (UNIFEI) — Prof. Edvard
-**Entrega 2:** MVP testável (versão 2.0.0, Aulas 7 e 8)
+**Entrega final:** MVP testável e documentação (versão 2.0.0, Aulas 7 e 8)
 **Repositório:** https://github.com/LucasPivoto/PetShop
 
 ---
@@ -55,20 +55,24 @@ python -m pip install -r requirements.txt
 ### 3.1 Conectar ao MongoDB Atlas
 
 A conexão é lida da variável `MONGODB_URI`, que o sistema carrega do arquivo `.env`
-na raiz do projeto. Copie o modelo e, se quiser, ajuste a string:
+na raiz do projeto. Copie o modelo e cole nele a string do seu cluster:
 
 ```bash
 copy .env.example .env          # Windows
 cp .env.example .env            # Linux / macOS
 ```
 
-- **Cluster de demonstração do projeto:** o `.env.example` já traz a string de um
-  usuário de demonstração do cluster do projeto. O cluster aceita conexões de
-  qualquer IP (Network Access `0.0.0.0/0`), então basta copiar o arquivo.
-- **Seu próprio cluster:** crie um cluster gratuito (M0) em
-  https://cloud.mongodb.com, um usuário em *Database Access* e libere seu IP em
-  *Network Access*. Em *Database → Connect → Drivers → Python*, copie a string
-  `mongodb+srv://...`, troque `<password>` pela senha e cole em `MONGODB_URI` no `.env`.
+- O `.env.example` traz só o **modelo** da string, com os marcadores `<usuario>`,
+  `<senha>` e `<cluster>`. Se o `.env` ainda tiver esses marcadores, o sistema para
+  ao iniciar e diz o que trocar.
+- **Cluster no Atlas:** crie um cluster gratuito (M0) em https://cloud.mongodb.com,
+  um usuário em *Database Access* (basta o papel `readWrite` no banco `petcare`) e
+  libere o acesso em *Network Access*. Em *Database → Connect → Drivers → Python*,
+  copie a string `mongodb+srv://...`, troque `<db_password>` pela senha e cole em
+  `MONGODB_URI` no `.env`.
+- Se a senha tiver caracteres como `@`, `:`, `/` ou `%`, eles precisam ser
+  codificados na string (por exemplo, `@` vira `%40`); senhas só com letras e números
+  dispensam isso.
 
 Sem `MONGODB_URI`, o sistema ainda funciona: usa um MongoDB **em memória** e avisa
 no terminal. Os dados, porém, se perdem ao encerrar.
@@ -218,7 +222,9 @@ python -m pytest -q
 ```
 
 Por padrão usam um MongoDB em memória. Para rodá-los contra um MongoDB de verdade,
-defina `TEST_MONGODB_URI` (cada teste cria e apaga um banco `petcare_teste_*`).
+defina `TEST_MONGODB_URI` (cada teste cria e apaga um banco `petcare_teste_*`, então o
+usuário precisa poder criar bancos com esse nome: um MongoDB local serve; no Atlas, o
+usuário restrito ao banco `petcare` não serve).
 
 Roteiro de sistema no navegador (CT00–CT12, requer Node.js e Playwright), com o
 sistema rodando e dados recém-recriados:
@@ -239,7 +245,10 @@ pagos na entrega), rastreamento GPS do veículo, folha de pagamento e envio de e
   vans, baias e bairros podem ser desativados.
 - Datas e horas são gravadas como horário local de Itajubá (sem fuso); o Atlas as
   exibe com o sufixo `Z`, mas o valor é o horário local.
-- A string do `.env.example` dá acesso apenas ao banco de demonstração do projeto,
-  que pode ser recriado a qualquer momento com `python seed.py --resetar`.
+- O usuário de banco do projeto no Atlas tem só o papel `readWrite` no banco
+  `petcare`. Por isso `python seed.py --resetar` apaga as coleções uma a uma, o que
+  esse papel permite, em vez de apagar o banco inteiro.
+- Ao renomear um bairro na Gestão, os agendamentos ainda em andamento passam a usar o
+  novo nome; os concluídos e cancelados guardam o nome da época.
 - A chave de sessão padrão serve apenas para execução local; ao publicar o sistema,
   defina `SECRET_KEY` no `.env`.

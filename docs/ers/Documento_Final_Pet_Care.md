@@ -14,7 +14,7 @@
 | **Discente / Autor** | Lucas Pires Pivoto — Matrícula 2024014435 |
 | **Data de emissão** | 01 de dezembro de 2026 |
 | **Versão** | **2.0.0** — Versão Final Consolidada (Aulas 7 e 8) |
-| **Repositório (Entrega 2)** | https://github.com/LucasPivoto/PetShop |
+| **Repositório** | https://github.com/LucasPivoto/PetShop |
 | **Status** | MVP concluído, testado e documentado; dados em MongoDB Atlas |
 
 ---

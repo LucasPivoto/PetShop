@@ -227,3 +227,28 @@ def test_nao_exclui_van_em_uso(admin, dados):
 def test_exclui_posto_sem_uso(admin, dados):
     admin.post(f"/gestao/postos/{dados.baia2}/excluir")
     assert PostoFixo.buscar(dados.baia2) is None
+
+
+def test_renomear_bairro_mantem_pendentes_confirmaveis(admin, dados):
+    from models import CONCLUIDO, PENDENTE
+    pendente = Agendamento(
+        cliente_id=dados.cliente, pet_id=dados.thor,
+        data_hora=datetime.combine(AMANHA, time(9, 0)), tipo_atendimento=TIPO_MOVEL,
+        status=PENDENTE, forma_pagamento="PIX", valor_total=75.0,
+        bairro_atendimento="BPS", endereco_atendimento="Rua A")
+    pendente.itens.append(ItemAgendamento(servico_id=dados.banho, preco_aplicado=75.0))
+    pendente.salvar()
+    concluido = Agendamento(
+        cliente_id=dados.cliente, pet_id=dados.thor,
+        data_hora=datetime(2026, 1, 5, 9, 0), tipo_atendimento=TIPO_MOVEL,
+        status=CONCLUIDO, forma_pagamento="PIX", valor_total=75.0,
+        bairro_atendimento="BPS", endereco_atendimento="Rua A").salvar()
+
+    admin.post(f"/gestao/bairros/{dados.bps}/editar", data={"nome_bairro": "Bairro BPS"})
+    resposta = admin.post(f"/agendamentos/{pendente.id}/acao",
+                          data={"acao": "confirmar"}, follow_redirects=True)
+
+    assert Agendamento.buscar(pendente.id).status == CONFIRMADO, _avisos(resposta)
+    assert Agendamento.buscar(pendente.id).bairro_atendimento == "Bairro BPS"
+    # O histórico guarda o nome do bairro da época.
+    assert Agendamento.buscar(concluido.id).bairro_atendimento == "BPS"
