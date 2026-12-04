@@ -149,7 +149,7 @@ def create_app(config: dict | None = None) -> Flask:
 
 # Marcadores do .env.example e da string que o Atlas mostra em Connect > Drivers.
 MARCADORES_URI = ("<usuario>", "<senha>", "<cluster>", "<password>", "<db_password>",
-                  "<username>")
+                  "<username>", "<db_username>")
 
 
 def _conectar_banco(app: Flask) -> None:

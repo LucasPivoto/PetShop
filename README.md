@@ -59,13 +59,25 @@ python -m pip install -r requirements.txt
 
 ### 3.1 Conectar ao MongoDB Atlas
 
-Há dois jeitos de rodar:
+Há três jeitos de rodar:
 
-- **Só para experimentar, sem Atlas:** pule esta seção e **não crie o arquivo `.env`**.
-  O sistema usa um MongoDB **em memória**, cria os dados de demonstração e avisa no
-  terminal. Os dados se perdem ao encerrar.
-- **Com o banco na nuvem (MongoDB Atlas):** siga os passos abaixo uma única vez. Os
-  nomes dos menus podem variar um pouco conforme a versão do Atlas.
+- **Banco de demonstração do projeto (o mais simples):** só copie o modelo do `.env`.
+  O `.env.example` já traz a string de um usuário de demonstração do cluster do
+  projeto no Atlas, que só pode ler e gravar o banco `petcare`. O cluster aceita
+  conexões de qualquer IP.
+
+  ```bash
+  copy .env.example .env          # Windows
+  cp .env.example .env            # Linux / macOS
+  ```
+
+  Esse banco é **público**: qualquer pessoa com a string pode alterar os dados. Se
+  estiverem bagunçados, recrie-os com `python seed.py --resetar` (seção 3.3).
+- **Só para experimentar, sem Atlas:** **não crie o arquivo `.env`**. O sistema usa um
+  MongoDB **em memória**, cria os dados de demonstração e avisa no terminal. Os dados
+  se perdem ao encerrar.
+- **Seu próprio cluster no Atlas:** siga os passos abaixo uma única vez. Os nomes dos
+  menus podem variar um pouco conforme a versão do Atlas.
 
 1. Em https://cloud.mongodb.com, crie um cluster gratuito **M0** (*Create*; sugestão:
    AWS, região São Paulo).
@@ -296,9 +308,10 @@ pagos na entrega), rastreamento GPS do veículo, folha de pagamento e envio de e
   vans, baias e bairros podem ser desativados.
 - Datas e horas são gravadas como horário local de Itajubá (sem fuso); o Atlas as
   exibe com o sufixo `Z`, mas o valor é o horário local.
-- O usuário de banco do projeto no Atlas tem só o papel `readWrite` no banco
-  `petcare`. Por isso `python seed.py --resetar` apaga as coleções uma a uma, o que
-  esse papel permite, em vez de apagar o banco inteiro.
+- O usuário de demonstração (`petcare_app`), cuja string está no `.env.example`, tem
+  só o papel `readWrite` no banco `petcare`: quem tiver a string altera esse banco,
+  mas nada além dele no cluster. Por isso `python seed.py --resetar` apaga as coleções
+  uma a uma, o que esse papel permite, em vez de apagar o banco inteiro.
 - Ao renomear um bairro na Gestão, os agendamentos ainda em andamento passam a usar o
   novo nome; os concluídos e cancelados guardam o nome da época.
 - A chave de sessão padrão serve apenas para execução local; ao publicar o sistema,

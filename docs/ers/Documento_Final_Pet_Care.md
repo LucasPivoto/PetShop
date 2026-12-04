@@ -249,7 +249,7 @@ O projeto adotou **Scrumban**: iterações quinzenais (Scrum) com fluxo visual K
 PetShop/                         https://github.com/LucasPivoto/PetShop
 ├── README.md                    proposta, execução, Atlas, credenciais e roteiro de teste
 ├── requirements.txt             Flask, pymongo, mongomock, bcrypt, python-dotenv, certifi, pytest
-├── .env.example                 modelo do .env (MONGODB_URI do Atlas); o .env fica fora do Git
+├── .env.example                 modelo do .env, com a MONGODB_URI do banco de demonstração no Atlas
 ├── app.py                       create_app(), conexão, autenticação, CSRF e rotas (Controller)
 ├── models.py                    PyMongo: entidades, coleções, índices e ids (Model)
 ├── services.py                  regras de negócio: preço, cobertura, horários, estados
@@ -264,7 +264,7 @@ PetShop/                         https://github.com/LucasPivoto/PetShop
 **Execução** (detalhada no README):
 
 1. `pip install -r requirements.txt`
-2. Copiar `.env.example` para `.env`, com a `MONGODB_URI` do Atlas.
+2. Copiar `.env.example` para `.env` (já traz a `MONGODB_URI` do banco de demonstração no Atlas).
 3. `python app.py` e abrir o endereço exibido no terminal.
 
 Credenciais (senha `123456`): `admin@petmovel.com` (prestador), `cliente@teste.com` e `maria@teste.com` (clientes).
