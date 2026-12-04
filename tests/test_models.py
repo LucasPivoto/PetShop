@@ -141,3 +141,17 @@ def test_servidor_inacessivel_falha_com_mensagem_clara():
     config = config_de_teste(MONGODB_URI="mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=300")
     with pytest.raises(RuntimeError, match="MongoDB"):
         create_app(config)
+
+
+def test_uri_ainda_com_marcadores_do_modelo_explica_o_que_trocar():
+    # Quem copia o .env.example sem colar a string do Atlas recebe a dica certa,
+    # não um traceback de DNS do driver.
+    uri = "mongodb+srv://<usuario>:<senha>@<cluster>.mongodb.net/?retryWrites=true"
+    with pytest.raises(RuntimeError, match="<senha>"):
+        create_app(config_de_teste(MONGODB_URI=uri))
+
+
+def test_uri_mal_formada_falha_com_mensagem_clara():
+    # O driver recusa a string já ao criar o cliente (InvalidURI / ConfigurationError).
+    with pytest.raises(RuntimeError, match="MONGODB_URI"):
+        create_app(config_de_teste(MONGODB_URI="mongodb://localhost:porta"))

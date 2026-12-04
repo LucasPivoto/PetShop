@@ -112,7 +112,14 @@ class Banco:
         return contador["seq"]
 
     def apagar_tudo(self) -> None:
-        self.cliente.drop_database(self.banco.name)
+        """Apaga todas as coleções do banco, uma a uma.
+
+        Não usa dropDatabase: o usuário do projeto no Atlas tem o papel readWrite,
+        que permite apagar coleções, mas não o banco inteiro.
+        """
+        for nome in self.banco.list_collection_names():
+            if not nome.startswith("system."):
+                self.banco.drop_collection(nome)
 
     def fechar(self) -> None:
         if self.cliente is not None and not self.em_memoria:

@@ -138,3 +138,21 @@ def test_create_app_popula():
 def test_seed_usa_bcrypt(app):
     seed.popular()
     assert all(u.senha_hash.startswith("$2b$") for u in Usuario.listar())
+
+
+def test_resetar_funciona_sem_permissao_de_dropdatabase(app, monkeypatch):
+    # No Atlas, o usuário do projeto tem só readWrite no banco, que permite apagar
+    # coleções mas não o banco inteiro (dropDatabase).
+    from pymongo.errors import OperationFailure
+
+    def sem_permissao(*_args, **_kwargs):
+        raise OperationFailure("not authorized on petcare to execute command "
+                               "{ dropDatabase: 1 }", code=13)
+
+    seed.popular()
+    Servico(nome_servico="Extra", descricao="x", preco_base=1.0, duracao_minutos=5).salvar()
+    monkeypatch.setattr(db.cliente, "drop_database", sem_permissao)
+    seed.resetar()
+    assert Usuario.contar() == 3
+    assert Agendamento.contar() == 4
+    assert Servico.contar() == 5

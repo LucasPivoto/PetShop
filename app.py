@@ -147,21 +147,34 @@ def create_app(config: dict | None = None) -> Flask:
     return app
 
 
+# Marcadores do .env.example e da string que o Atlas mostra em Connect > Drivers.
+MARCADORES_URI = ("<usuario>", "<senha>", "<cluster>", "<password>", "<db_password>",
+                  "<username>")
+
+
 def _conectar_banco(app: Flask) -> None:
     uri = app.config["MONGODB_URI"]
-    db.conectar(uri, app.config["MONGODB_DB"])
+    marcadores = [m for m in MARCADORES_URI if m in (uri or "")]
+    if marcadores:
+        raise RuntimeError(
+            "A MONGODB_URI do arquivo .env ainda tem os marcadores do modelo "
+            f"({', '.join(marcadores)}). Cole a string copiada do Atlas (Database > "
+            "Connect > Drivers > Python) com o usuário e a senha do banco no lugar deles.")
+    try:
+        db.conectar(uri, app.config["MONGODB_DB"])
+        if not db.em_memoria:
+            db.verificar()
+    except (PyMongoError, ValueError) as erro:
+        # ValueError: string mal formada, como uma senha com @, : ou / sem codificar.
+        raise RuntimeError(
+            "Não foi possível conectar ao MongoDB indicado em MONGODB_URI. Confira a "
+            "string de conexão, a senha do usuário e se o seu IP está liberado em "
+            f"Network Access no Atlas. Detalhe: {erro}") from None
     if db.em_memoria:
         if not uri:
             print(" * Aviso: MONGODB_URI não definida; usando um banco MongoDB em memória "
                   "(os dados se perdem ao encerrar). Veja o README para conectar ao Atlas.")
     else:
-        try:
-            db.verificar()
-        except PyMongoError as erro:
-            raise RuntimeError(
-                "Não foi possível conectar ao MongoDB indicado em MONGODB_URI. Confira a "
-                "string de conexão, a senha do usuário e se o seu IP está liberado em "
-                f"Network Access no Atlas. Detalhe: {erro}") from None
         print(f" * Conectado ao MongoDB (banco '{db.banco.name}').")
     db.criar_indices()
 
